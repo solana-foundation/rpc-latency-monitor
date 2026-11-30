@@ -21,7 +21,8 @@
           "annotations": {
             "summary": "rpc-latency monitor is not reporting any metrics",
             "description": "No rpc_up series are present over the last 5m, so the RPC latency dashboards have no data to display. The metrics pipeline (monitor VM, scrape, or remote-write) has stopped. This is independent of any individual provider being down or slow.",
-            "runbook": "Check that the monitor VM is running and exporting metrics, that Prometheus/Alloy is scraping and remote-writing successfully, and that the Grafana datasource is healthy. This alert intentionally ignores per-provider health; it fires only when the dashboards would be blank."
+            "runbook": "Check that the monitor VM is running and exporting metrics, that Prometheus/Alloy is scraping and remote-writing successfully, and that the Grafana datasource is healthy. This alert intentionally ignores per-provider health; it fires only when the dashboards would be blank.",
+            "runbook_url": "https://www.notion.so/3c1d36dad52d810ba575e96b9bbe9b36"
           },
           "data": [
             {
@@ -94,9 +95,10 @@
             "service": "rpc-latency-monitor"
           },
           "annotations": {
-            "summary": "{{ $labels.provider }} \u00b7 {{ $labels.error_kind }} \u00b7 {{ $labels.method }} \u00b7 {{ $labels.region }}",
-            "description": "{{ $labels.provider }} returned {{ $labels.error_kind }} for {{ $labels.method }} from {{ $labels.region }} on >5% of requests sustained for 1h+. Excluded from the latency and win % panels. Usually the provider is rate/compute-limiting our key for this method \u2014 raise the plan per-key limit or use a dedicated key.",
-            "runbook": "Confirm via rpc_requests_total by provider, method, region, error_kind. http_429 = rate/CU cap on our key; other 4xx = bad request params for that method."
+            "summary": "{{ $labels.provider }} · {{ $labels.error_kind }} · {{ $labels.method }} · {{ $labels.region }}",
+            "description": "{{ $labels.provider }} returned {{ $labels.error_kind }} for {{ $labels.method }} from {{ $labels.region }} on >5% of requests sustained for 1h+. Excluded from the latency and win % panels. Usually the provider is rate/compute-limiting our key for this method — raise the plan per-key limit or use a dedicated key.",
+            "runbook": "Confirm via rpc_requests_total by provider, method, region, error_kind. http_429 = rate/CU cap on our key; other 4xx = bad request params for that method.",
+            "runbook_url": "https://www.notion.so/3c1d36dad52d8130b5edf4de49581683"
           },
           "data": [
             {
@@ -172,7 +174,8 @@
           "annotations": {
             "summary": "{{ $labels.provider }} is systematically failing claim verification (>25 mismatches and >2% of verified claims over 3h)",
             "description": "Claim verification (anti-gaming layer 2) shows sustained mismatch verdicts for this provider: content it served (blockhash / accounts / transaction / clock) diverges from the reference node at a systemic rate - more than 25 mismatches AND more than 2% of its verified (non-skipped) claims over 3 hours, sustained 30 minutes. Isolated single mismatches no longer fire. Honest on-chain movement is scored 'drift', a lagging reference node is 'skipped' - neither counts here. Investigate before drawing conclusions; this is an internal signal, not a public accusation. Breakdown: rpc_claim_check_total{provider, method, target, result}.",
-            "runbook": "Break down by rpc_claim_check_total{provider, method, target, result} to find which method/target mismatched. Cross-check the reference node's health (rpc_reference_node_lag, pillar alerts) first; then manually replay the claim against the provider and the node before treating it as provider dishonesty. Do not communicate externally without a second confirmed sample."
+            "runbook": "Break down by rpc_claim_check_total{provider, method, target, result} to find which method/target mismatched. Cross-check the reference node's health (rpc_reference_node_lag, pillar alerts) first; then manually replay the claim against the provider and the node before treating it as provider dishonesty. Do not communicate externally without a second confirmed sample.",
+            "runbook_url": "https://www.notion.so/3c1d36dad52d81a2871cf11e6493f0b5"
           },
           "data": [
             {
@@ -261,7 +264,8 @@
           "annotations": {
             "summary": "{{ $labels.provider }} shows a sustained isolated stream of implausible slot claims",
             "description": "More than 25 implausible verdicts over 3 hours for this provider, sustained 30 minutes, while at most 2 providers show the pattern - an isolated sustained stream is either real gaming or a provider-specific fault. Brief bursts during reference-node tip stutter no longer page per provider; when 3+ providers go implausible together the reference-tip-suspect alert fires instead. Check rpc_reference_node_lag and pillar node health first regardless.",
-            "runbook": "Break down by rpc_claim_check_total{provider, method, target, result} to find which method/target mismatched. Cross-check the reference node's health (rpc_reference_node_lag, pillar alerts) first; then manually replay the claim against the provider and the node before treating it as provider dishonesty. Do not communicate externally without a second confirmed sample."
+            "runbook": "Break down by rpc_claim_check_total{provider, method, target, result} to find which method/target mismatched. Cross-check the reference node's health (rpc_reference_node_lag, pillar alerts) first; then manually replay the claim against the provider and the node before treating it as provider dishonesty. Do not communicate externally without a second confirmed sample.",
+            "runbook_url": "https://www.notion.so/3c1d36dad52d81b0add4ff75a3a3193e"
           },
           "data": [
             {
@@ -350,7 +354,8 @@
           "annotations": {
             "summary": "{{ $labels.provider }} returned a finalized block whose blockhash differs from the reference node",
             "description": "The periodic cross-check (getBlock at reference-tip minus depth, finalized commitment) got a different blockhash from this provider than from the reference node. A finalized blockhash is unforgeable; this should never fire for an honest provider. Reference-node unavailability is scored 'skipped' and does not fire this alert.",
-            "runbook": "Compare getBlock(slot, finalized) blockhash from the provider vs the reference node by hand (slot = reference finalized tip - depth at fire time; check rpc_reference_check_total{provider, result} for the counts). A finalized blockhash differing is either a provider serving a wrong chain or a serious bug - escalate either way."
+            "runbook": "Compare getBlock(slot, finalized) blockhash from the provider vs the reference node by hand (slot = reference finalized tip - depth at fire time; check rpc_reference_check_total{provider, result} for the counts). A finalized blockhash differing is either a provider serving a wrong chain or a serious bug - escalate either way.",
+            "runbook_url": "https://www.notion.so/3c1d36dad52d818c8234c289e7b6d993"
           },
           "data": [
             {
@@ -438,7 +443,8 @@
           "annotations": {
             "summary": "Claim checks are running but nearly every verdict is 'skipped' - verification is effectively off",
             "description": "More than 95% of claim-check verdicts over 30m were 'skipped'. Claims are flowing (fleet is armed) but the reference node cannot answer the verification queries - node down, lagging beyond node_stale_slots, or its RPC serving path is saturated (getBlock timing out while getHealth stays green, as in the 2026-07-21 un-indexed gPA incident). Providers are unaffected (fail-open), but anti-gaming coverage is zero while this fires.",
-            "runbook": "Check pillar alerts and rpc_reference_node_lag first. If the node looks healthy, test getBlock and getProgramAccounts latency directly on the node - cheap calls staying fast while scans starve means RPC thread saturation; check solRpcEl thread CPU and that --account-index flags are present."
+            "runbook": "Check pillar alerts and rpc_reference_node_lag first. If the node looks healthy, test getBlock and getProgramAccounts latency directly on the node - cheap calls staying fast while scans starve means RPC thread saturation; check solRpcEl thread CPU and that --account-index flags are present.",
+            "runbook_url": "https://www.notion.so/3c1d36dad52d8109a77cecb297267fe6"
           },
           "data": [
             {
@@ -525,7 +531,8 @@
           },
           "annotations": {
             "summary": "3+ providers scored implausible in the last hour - the reference tip itself is suspect",
-            "description": "Three or more providers simultaneously claiming slots ahead of the reference tip is definitionally a reference-node problem (stuck or catching-up tip), not coordinated gaming. Per-provider implausible alerts are inhibited in this state. Check rpc_reference_node_lag, pillar node health, and recent validator restarts on rpc-node-eu."
+            "description": "Three or more providers simultaneously claiming slots ahead of the reference tip is definitionally a reference-node problem (stuck or catching-up tip), not coordinated gaming. Per-provider implausible alerts are inhibited in this state. Check rpc_reference_node_lag, pillar node health, and recent validator restarts on rpc-node-eu.",
+            "runbook_url": "https://www.notion.so/3c1d36dad52d818dbf9bfddd142b5bca"
           },
           "data": [
             {
@@ -614,9 +621,10 @@
             "method": "all"
           },
           "annotations": {
-            "summary": "{{ $labels.provider }} \u00b7 dark \u00b7 {{ $labels.infra }}",
+            "summary": "{{ $labels.provider }} · dark · {{ $labels.infra }}",
             "description": "{{ $labels.provider }} produced successful probes from {{ $labels.infra }} 24h ago but none in the last 30m. Either the provider's series vanished (probe/config removed) or every request fails (e.g. dead API key). Latency panels silently drop the provider in both cases.",
-            "runbook": "Check rpc_requests_total{provider=\"{{ $labels.provider }}\", infra=\"{{ $labels.infra }}\"} by status/error_kind. No series at all = provider missing from deployed config (compare deploy/gcp/config.yaml on app main vs what boxes run). Series with zero success = credential/endpoint failure; test the key directly."
+            "runbook": "Check rpc_requests_total{provider=\"{{ $labels.provider }}\", infra=\"{{ $labels.infra }}\"} by status/error_kind. No series at all = provider missing from deployed config (compare deploy/gcp/config.yaml on app main vs what boxes run). Series with zero success = credential/endpoint failure; test the key directly.",
+            "runbook_url": "https://www.notion.so/3c1d36dad52d8135a0cfe416707c2422"
           },
           "data": [
             {
@@ -766,7 +774,7 @@
             "service": "rpc-latency-monitor"
           },
           "annotations": {
-            "summary": "{{ $labels.infra }} \u00b7 {{ $labels.region }} stopped reporting",
+            "summary": "{{ $labels.infra }} · {{ $labels.region }} stopped reporting",
             "description": "{{ $labels.infra }} / {{ $labels.region }}: This infra/region published rpc_up within the last 7 days but has no series now, sustained 15 minutes - one vantage box stopped publishing metrics (or its monitor stopped running) while sibling regions stay up. Keeps firing for up to 7 days of ongoing outage. Neither the global no-data alert nor provider-dark catches a single dark region; aws ran at 2 of 7 regions for days unnoticed before this rule existed.",
             "runbook": "Find the box from the labels. aws: check CloudWatch CPUCreditBalance first - zero + SSM commands failing with no output = t3 credit exhaustion (fix: modify-instance-credit-specification CpuCredits=unlimited; reboots do NOT restore credits). Otherwise reboot/reset the box (re-pulls image, config, secrets) and check Alloy remote_write logs.",
             "runbook_url": "https://www.notion.so/3c6d36dad52d81d1b058f896b4d67aa6"
