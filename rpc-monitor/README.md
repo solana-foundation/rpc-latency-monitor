@@ -317,15 +317,8 @@ A third board, **RPC Monitor Hosts** ([`grafana/host-dashboard.json`](./grafana/
 shows system-level metrics for every VM in the fleet — CPU, memory, load, root filesystem, network,
 TCP connections, disk I/O and swap — filterable by `infra`, `region` and `host`. The data comes from
 Alloy's built-in [`prometheus.exporter.unix`](https://grafana.com/docs/alloy/latest/reference/components/prometheus/prometheus.exporter.unix/)
-(the node-exporter collector set, scraped as `job="node"`), so a slow provider can be told apart
-from a starved vantage point. Its **Cost** row shows what each level of the fleet costs per month
-and year: fleet total, per infra (hosts, $/host, total, share) and per region, plus a $/month column
-per host. The figure is `rpc_monitor_host_monthly_cost_usd`, a static gauge written at provision
-time and read by Alloy's textfile collector: terraform's `monthly_cost_usd` map for GCP/AWS
-(`deploy/{gcp,aws}/terraform/variables.tf`) and the ansible group vars' `monthly_cost_usd` / `server_plan`
-for bare metal (`deploy/ansible/group_vars/{latitude,tsw}.yml`, overridable per host in the inventory). The committed values are public list prices
-(`source="list-price"`); set `cost_source: invoice` (ansible) or `-var cost_source=invoice`
-(terraform) when you replace them with billed amounts.
+(the node-exporter collector set, shipped as `job="rpc-latency-monitor-node"` so they never match other fleets' `node_*` selectors in the shared tenant), so a slow provider can be told apart
+from a starved vantage point.
 Every `.json` in `grafana/` is pushed to Grafana Cloud by the `build-publish` workflow.
 
 The **public, filterable data view** is built natively on **solana.com/data** — it queries these same

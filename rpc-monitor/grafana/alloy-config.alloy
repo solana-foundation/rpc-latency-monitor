@@ -27,14 +27,7 @@ prometheus.exporter.unix "host" {
     "netdev",
     "netstat",
     "sockstat",
-    "textfile",
   ]
-
-  // Static per-host facts written at provision time (ansible on metal,
-  // run-monitor.sh in the clouds): rpc_monitor_host_monthly_cost_usd{plan,source}.
-  textfile {
-    directory = coalesce(sys.env("HOST_TEXTFILE_DIR"), "/var/lib/rpc-latency-monitor/textfile")
-  }
 
   filesystem {
     fs_types_exclude     = "^(autofs|binfmt_misc|bpf|cgroup2?|configfs|debugfs|devpts|devtmpfs|fusectl|hugetlbfs|iso9660|mqueue|nsfs|overlay|proc|procfs|pstore|rpc_pipefs|securityfs|selinuxfs|squashfs|sysfs|tracefs|tmpfs)$"
@@ -54,13 +47,21 @@ prometheus.scrape "host" {
 }
 
 // Stamp host series with the same `region` the monitor uses, so the host
-// board can be filtered the way the latency board is.
+// board can be filtered the way the latency board is, and give them a job
+// of their own. The exporter defaults to job="integrations/unix", and the
+// shared tenant already holds other fleets' node_* series, so a job that
+// names this fleet keeps our hosts out of anyone else's host selectors.
 prometheus.relabel "host" {
   forward_to = [prometheus.remote_write.grafana_cloud.receiver]
 
   rule {
     target_label = "region"
     replacement  = coalesce(sys.env("MONITOR_REGION"), "unknown")
+  }
+
+  rule {
+    target_label = "job"
+    replacement  = "rpc-latency-monitor-node"
   }
 }
 
