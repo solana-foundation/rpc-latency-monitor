@@ -301,7 +301,9 @@ It rolls out separately from rpc-monitor (`deploy/ansible/grpc-bench.yml`, the
 `Deploy gRPC Benchmark` workflow, concurrency group and Slack messages): on every push to main that touches
 `grpc-monitor/` (docs aside), the workspace manifest or its deploy files, and on manual dispatch
 (optional commit and metal provider). Pushes are compared with the commit the last rollout
-deployed (not the push's parent, so a run that replaced a queued one still sees its changes); when
+deployed (not the push's parent, so a run that replaced a queued one still sees its changes). If
+the last rollout was a manual dispatch, or failed or was cancelled partway, that commit is unknown
+and the push deploys. When
 only the shared `Cargo.lock` or `group_vars/all.yml` changed since then, it deploys only if that
 changes the benchmark's locked dependencies or the shared values its role reads, so routine
 rpc-monitor dependency bumps don't restart it. On each host the benchmark and rpc-monitor builds
