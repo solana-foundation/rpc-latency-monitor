@@ -372,8 +372,11 @@ impl Parsed {
     }
 }
 
+/// Largest inflated body. The largest check body, the gPA Vote111 target, is 19.2 MB.
+const MAX_INFLATED_BYTES: usize = 128 * 1024 * 1024;
+
 /// Reads the body chunk by chunk. The latency stops at the last chunk, before the chunks are joined.
-/// A gzip body is inflated chunk by chunk as it arrives, so the latency includes the inflate.
+/// A gzip body goes to `read_gzip_body`.
 async fn read_body(
     mut response: reqwest::Response,
     start: Instant,
@@ -382,29 +385,20 @@ async fn read_body(
         .headers()
         .get(CONTENT_ENCODING)
         .is_some_and(|value| value.as_bytes().eq_ignore_ascii_case(b"gzip"));
-    let mut inflater = gzip.then(|| GzDecoder::new(Vec::new()));
+    if gzip {
+        return read_gzip_body(response, start).await;
+    }
     let mut chunks = Vec::new();
     let mut len = 0;
     loop {
         match response.chunk().await {
-            Ok(Some(chunk)) => match inflater.as_mut() {
-                Some(inflater) => {
-                    if inflater.write_all(&chunk).is_err() {
-                        return (Err(ErrorKind::Decode), start.elapsed());
-                    }
-                }
-                None => {
-                    len += chunk.len();
-                    chunks.push(chunk);
-                }
-            },
+            Ok(Some(chunk)) => {
+                len += chunk.len();
+                chunks.push(chunk);
+            }
             Ok(None) => break,
             Err(_) => return (Err(ErrorKind::Transport), start.elapsed()),
         }
-    }
-    if let Some(inflater) = inflater {
-        let body = inflater.finish().map_err(|_| ErrorKind::Decode);
-        return (body, start.elapsed());
     }
     let latency = start.elapsed();
     let mut body = Vec::with_capacity(len);
@@ -412,6 +406,70 @@ async fn read_body(
         body.extend_from_slice(chunk);
     }
     (Ok(body), latency)
+}
+
+/// Inflates a gzip body on a blocking thread as it arrives, so the provider's runtime stays free.
+/// The latency stops after the inflate, as for a real client.
+async fn read_gzip_body(
+    mut response: reqwest::Response,
+    start: Instant,
+) -> (Result<Vec<u8>, ErrorKind>, Duration) {
+    let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
+    let inflated = tokio::task::spawn_blocking(move || inflate(rx, MAX_INFLATED_BYTES));
+    loop {
+        match response.chunk().await {
+            Ok(Some(chunk)) => {
+                if tx.send(chunk).is_err() {
+                    break;
+                }
+            }
+            Ok(None) => break,
+            Err(_) => return (Err(ErrorKind::Transport), start.elapsed()),
+        }
+    }
+    drop(tx);
+    let body = inflated.await.unwrap_or(Err(ErrorKind::Decode));
+    (body, start.elapsed())
+}
+
+/// Inflates the gzip chunks until the sender drops. A bad body, or one over `limit` bytes, is a `Decode` error.
+fn inflate(
+    mut chunks: tokio::sync::mpsc::UnboundedReceiver<impl AsRef<[u8]>>,
+    limit: usize,
+) -> Result<Vec<u8>, ErrorKind> {
+    let mut inflater = GzDecoder::new(CappedBody {
+        body: Vec::new(),
+        limit,
+    });
+    while let Some(chunk) = chunks.blocking_recv() {
+        inflater
+            .write_all(chunk.as_ref())
+            .map_err(|_| ErrorKind::Decode)?;
+    }
+    inflater
+        .finish()
+        .map(|capped| capped.body)
+        .map_err(|_| ErrorKind::Decode)
+}
+
+/// A `Vec` writer that fails when the body would pass `limit` bytes.
+struct CappedBody {
+    body: Vec<u8>,
+    limit: usize,
+}
+
+impl Write for CappedBody {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        if self.body.len() + buf.len() > self.limit {
+            return Err(std::io::Error::other("inflated body over the limit"));
+        }
+        self.body.extend_from_slice(buf);
+        Ok(buf.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
 }
 
 const SLOT_SKIPPED: i64 = -32007;
@@ -868,6 +926,22 @@ mod tests {
         let response = http.get(format!("http://{addr}/")).send().await.unwrap();
         let (body, _) = read_body(response, start).await;
         assert_eq!(body.unwrap(), b"abcdef");
+    }
+
+    #[test]
+    fn inflate_stops_at_the_limit() {
+        use flate2::{write::GzEncoder, Compression};
+        let mut encoder = GzEncoder::new(Vec::new(), Compression::fast());
+        encoder.write_all(&[0u8; 4096]).unwrap();
+        let gzipped = encoder.finish().unwrap();
+        let run = |limit| {
+            let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
+            tx.send(gzipped.clone()).unwrap();
+            drop(tx);
+            inflate(rx, limit)
+        };
+        assert_eq!(run(4096).unwrap().len(), 4096);
+        assert_eq!(run(1024), Err(ErrorKind::Decode));
     }
 
     #[test]
