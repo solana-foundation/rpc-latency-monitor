@@ -2,10 +2,9 @@
 name = "solana-streaming-benchmark"
 version = "0.1.0"
 edition = "2021"
-rust-version = "1.89"
 license = "Apache-2.0"
 description = "Regional Yellowstone gRPC provider comparison benchmark"
-repository = "https://github.com/solana-foundation/grpc-latency-monitor"
+repository = "https://github.com/solana-foundation/rpc-latency-monitor"
 readme = "README.md"
 publish = false
 
@@ -21,6 +20,9 @@ futures = "0.3"
 humantime-serde = "1"
 prost = "0.14"
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
+# Installed as the process-wide default (stream::install_crypto_provider), so tonic
+# still initializes when workspace feature unification also enables AWS-LC.
+rustls = { version = "0.23", default-features = false, features = ["ring", "std"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 yaml_serde = "0.10"

@@ -208,6 +208,15 @@ fn retry_after(outage: Duration, disconnect: &Disconnect) -> Duration {
 }
 
 /// One data type per request. Filters are shared across providers and commitments.
+/// Makes Ring the process-wide Rustls provider. tonic builds its TLS config
+/// from the process default, which Rustls can only infer while exactly one
+/// backend is compiled in; rpc-monitor's reqwest enables AWS-LC too whenever
+/// the workspace is built together. Call before creating any TLS client.
+pub fn install_crypto_provider() {
+    // Err only means a provider is already installed for this process.
+    let _ = rustls::crypto::ring::default_provider().install_default();
+}
+
 pub fn subscribe_request(kind: StreamKind, filters: &FiltersConfig) -> SubscribeRequest {
     let filters = filters.normalized();
     let mut request = SubscribeRequest {
@@ -730,8 +739,10 @@ mod tests {
     #[tokio::test]
     async fn https_clients_initialize_without_conflicting_crypto_providers() {
         // Exercise the production dependency features without opening a socket.
-        // Mixing ClickHouse's default AWS-LC with reqwest's Ring makes tonic's
-        // TLS setup panic before any gRPC connection can be attempted.
+        // With both AWS-LC and Ring compiled in (ClickHouse's default, or
+        // rpc-monitor's reqwest under workspace feature unification), tonic's
+        // TLS setup panics unless main installed a default provider first.
+        install_crypto_provider();
         let _clickhouse = clickhouse::Client::default();
         let _reference_rpc = reqwest::Client::builder().build().unwrap();
         let _grpc = GeyserGrpcClient::build_from_static("https://provider.invalid")

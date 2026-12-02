@@ -67,6 +67,7 @@ async fn drain_matchers(
 const PIPELINE_THREADS: usize = 2;
 
 fn main() -> Result<()> {
+    solana_streaming_benchmark::stream::install_crypto_provider();
     match dotenvy::from_path(".env") {
         Ok(()) => {}
         Err(dotenvy::Error::Io(error)) if error.kind() == std::io::ErrorKind::NotFound => {}
