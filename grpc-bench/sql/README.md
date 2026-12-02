@@ -16,7 +16,7 @@ go install github.com/pressly/goose/v3/cmd/goose@v3.28.0
 ```
 
 Create the database first using an administrator (for example,
-`CREATE DATABASE IF NOT EXISTS benchmark`). From the repository root, configure
+`CREATE DATABASE IF NOT EXISTS benchmark`). From `grpc-bench/`, configure
 Goose through environment variables or your local, ignored `.env` file:
 
 ```sh
@@ -56,7 +56,7 @@ partial state before retrying; the migration never drops conflicting tables.
 
 ## Adding schema changes
 
-Create a new numbered migration from the repository root:
+Create a new numbered migration from `grpc-bench/`:
 
 ```sh
 goose -table benchmark_goose_db_version -dir sql/migrations -s create add_event_metadata sql
