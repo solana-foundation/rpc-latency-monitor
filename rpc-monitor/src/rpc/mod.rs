@@ -219,7 +219,7 @@ impl RpcClient {
         self.raw_call_timed(url, method, params, None).await.0
     }
 
-    /// The latency stops after the body read, before the parse, as in `call`.
+    /// The latency stops at the last body chunk, before the join and the parse, as in `call`.
     pub async fn raw_call_timed(
         &self,
         url: &str,
@@ -245,8 +245,7 @@ impl RpcClient {
         if !response.status().is_success() {
             return (RawResponse::Unavailable, start.elapsed());
         }
-        let body = response.bytes().await;
-        let latency = start.elapsed();
+        let (body, latency) = read_body(response, start).await;
         let Ok(bytes) = body else {
             return (RawResponse::Unavailable, latency);
         };
