@@ -9,8 +9,10 @@ name: Deploy gRPC Benchmark
 # deploy drop a queued benchmark rollout that nothing else retries. Within this
 # group a newer run replaces a pending one and deploys a newer main, so the
 # dropped change still ships (unless the newer run is a manual dispatch pinned
-# to an older ref). Running beside an rpc-monitor rollout is safe:
-# the roles use separate source dirs and only the monitor role touches apt.
+# to an older ref). The gate below diffs against the last rollout, not the
+# push's parent, so the replacing run also sees the replaced run's changes.
+# Running beside an rpc-monitor rollout is safe: the roles use separate source
+# dirs, only the monitor role touches apt, and each host builds one at a time.
 on:
   push:
     branches: [main]
@@ -24,6 +26,7 @@ on:
       - 'rpc-monitor/deploy/ansible/deploy.sh'
       - '.github/workflows/deploy-grpc-monitor.yml'
       - '.github/scripts/cargo-lock-closure.py'
+      - '.github/scripts/grpc-monitor-last-rollout.sh'
       # Shared with rpc-monitor. The gate step below skips the rollout when
       # their changes don't reach the benchmark.
       - 'Cargo.lock'
@@ -43,6 +46,8 @@ on:
 
 permissions:
   contents: read
+  # The gate reads this workflow's earlier runs to find the last rollout.
+  actions: read
 
 concurrency:
   group: deploy-grpc-monitor
@@ -62,35 +67,43 @@ jobs:
         with:
           fetch-depth: 0
 
-      # Cargo.lock and group_vars/all.yml are shared with rpc-monitor, so a push
-      # touching only them deploys only if it changes what the benchmark builds
-      # (its locked dependency closure) or the shared values its role reads.
-      # Every other trigger path, and every manual dispatch, deploys.
+      # Diffs main against the commit the last rollout deployed (not this
+      # push's parent: a run this one replaced in the queue may not have
+      # deployed). Cargo.lock and group_vars/all.yml are shared with
+      # rpc-monitor, so changes only to them deploy only if they change what
+      # the benchmark builds (its locked dependency closure) or the shared
+      # values its role reads. Every other trigger path, every manual dispatch,
+      # and any doubt about the last rollout deploys.
       - name: Decide whether the benchmark changed
         id: gate
         env:
           EVENT: ${{ github.event_name }}
-          BEFORE: ${{ github.event.before }}
+          GITHUB_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           run() { echo "run=$1" >> "$GITHUB_OUTPUT"; echo "gRPC benchmark rollout: run=$1 ($2)"; exit 0; }
           [ "$EVENT" = push ] || run true "$EVENT"
-          git cat-file -e "${BEFORE}^{commit}" 2>/dev/null || run true "previous main ${BEFORE:0:7} not available"
-          CHANGED="$(git diff --name-only "$BEFORE" "$GITHUB_SHA")"
+          BASE="$(.github/scripts/grpc-monitor-last-rollout.sh)" || run true "could not look up the last rollout"
+          [ -n "$BASE" ] || run true "last rollout's commit unknown (none found, or it was a manual dispatch)"
+          git merge-base --is-ancestor "$BASE" "$GITHUB_SHA" 2>/dev/null \
+            || run true "last rollout ${BASE:0:7} is not an ancestor of ${GITHUB_SHA:0:7}"
+          [ "$BASE" != "$GITHUB_SHA" ] || run false "${GITHUB_SHA:0:7} is already deployed"
+          echo "comparing with the last rollout, ${BASE:0:7}"
+          CHANGED="$(git diff --name-only "$BASE" "$GITHUB_SHA")"
           DIRECT="$(printf '%s\n' "$CHANGED" \
             | grep -vxE 'Cargo\.lock|rpc-monitor/deploy/ansible/group_vars/all\.yml' \
-            | grep -E '^(grpc-monitor/|Cargo\.toml$|rpc-monitor/deploy/ansible/(roles/grpc_bench/|grpc-bench\.yml$|deploy\.sh$)|\.github/(workflows/deploy-grpc-monitor\.yml|scripts/cargo-lock-closure\.py)$)' \
+            | grep -E '^(grpc-monitor/|Cargo\.toml$|rpc-monitor/deploy/ansible/(roles/grpc_bench/|grpc-bench\.yml$|deploy\.sh$)|\.github/(workflows/deploy-grpc-monitor\.yml|scripts/(cargo-lock-closure\.py|grpc-monitor-last-rollout\.sh))$)' \
             | grep -vE '^grpc-monitor/(.*\.md|docs/.*)$' || true)"
           [ -z "$DIRECT" ] || run true "benchmark files changed: $(echo $DIRECT | cut -c1-200)"
           closure() { git show "$1:Cargo.lock" > "$RUNNER_TEMP/lock" && python3 .github/scripts/cargo-lock-closure.py "$RUNNER_TEMP/lock" solana-streaming-benchmark; }
-          if printf '%s\n' "$CHANGED" | grep -qx 'Cargo.lock' && [ "$(closure "$BEFORE")" != "$(closure "$GITHUB_SHA")" ]; then
+          if printf '%s\n' "$CHANGED" | grep -qx 'Cargo.lock' && [ "$(closure "$BASE")" != "$(closure "$GITHUB_SHA")" ]; then
             run true "Cargo.lock changes the benchmark's dependencies"
           fi
           shared() { git show "$1:rpc-monitor/deploy/ansible/group_vars/all.yml" | grep -E '^(conf_dir|data_dir|run_user):' || true; }
-          if printf '%s\n' "$CHANGED" | grep -qx 'rpc-monitor/deploy/ansible/group_vars/all.yml' && [ "$(shared "$BEFORE")" != "$(shared "$GITHUB_SHA")" ]; then
+          if printf '%s\n' "$CHANGED" | grep -qx 'rpc-monitor/deploy/ansible/group_vars/all.yml' && [ "$(shared "$BASE")" != "$(shared "$GITHUB_SHA")" ]; then
             run true "shared group_vars the benchmark reads changed"
           fi
-          run false "nothing in this push changes the benchmark"
+          run false "nothing since ${BASE:0:7} changes the benchmark"
 
       - uses: dopplerhq/cli-action@014df23b1329b615816a38eb5f473bb9000700b1 # v3
         if: steps.gate.outputs.run == 'true'
