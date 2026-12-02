@@ -2,8 +2,15 @@ name: Deploy gRPC Benchmark
 
 # The Yellowstone gRPC benchmark (grpc-bench/) rolls out to the metal hosts on
 # its own: on every push to main that touches it or its deploy files, or by
-# hand. It shares the `deploy` concurrency group with deploy.yml so it never
-# runs ansible against the hosts at the same time as an rpc-monitor rollout.
+# hand.
+#
+# It has its own concurrency group. GitHub keeps one pending run per group and
+# cancels the older one, so sharing deploy.yml's group would let an rpc-monitor
+# deploy drop a queued benchmark rollout that nothing else retries. Within this
+# group a newer run replaces a pending one and deploys a newer main, so the
+# dropped change still ships (unless the newer run is a manual dispatch pinned
+# to an older ref). Running beside an rpc-monitor rollout is safe:
+# the roles use separate source dirs and only the monitor role touches apt.
 on:
   push:
     branches: [main]
@@ -36,7 +43,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: deploy
+  group: deploy-grpc-bench
   cancel-in-progress: false
 
 jobs:

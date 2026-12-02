@@ -293,7 +293,7 @@ successful transactions only (`grpc_bench_filters.transactions_failed: false`), 
 to the `benchmark` database on the geyser FRA ClickHouse (`clickhouse.tradeonsolana.com`,
 user `benchmark_writer`). Grafana reads it through the `benchmark-clickhouse` datasource (same host, `grafana_readonly`, default database `benchmark`).
 It rolls out separately from rpc-monitor (`deploy/ansible/grpc-bench.yml`, the
-`Deploy gRPC Benchmark` workflow and Slack messages): on every push to main that touches
+`Deploy gRPC Benchmark` workflow, concurrency group and Slack messages): on every push to main that touches
 `grpc-bench/` (docs aside), the workspace manifest or lock, or its deploy files, and on manual
 dispatch (optional commit and metal provider). Each rollout runs the benchmark's Goose migrations
 once before any subscriber starts, then publishes its three dashboards from the same commit to
