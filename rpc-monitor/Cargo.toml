@@ -25,6 +25,7 @@ humantime-serde = "1"
 prometheus = "0.14"
 
 base64 = "0.22"
+flate2 = "1"
 bs58 = "0.5"
 hmac = "0.12"
 sha2 = "0.10"

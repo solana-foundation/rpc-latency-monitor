@@ -169,6 +169,9 @@ checks:
   - method: get_program_accounts
     interval: "30s"
     jitter: "5s"
+  - method: get_program_accounts_gzip
+    interval: "30s"
+    jitter: "5s"
   - method: get_token_accounts_by_owner
     interval: "30s"
     jitter: "5s"

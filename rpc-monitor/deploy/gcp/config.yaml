@@ -74,6 +74,10 @@ checks:
     interval: "60s"
     jitter: "5s"
     timeout: "30s"
+  - method: get_program_accounts_gzip
+    interval: "60s"
+    jitter: "5s"
+    timeout: "30s"
   - method: get_token_accounts_by_owner
     interval: "60s"
     jitter: "5s"
