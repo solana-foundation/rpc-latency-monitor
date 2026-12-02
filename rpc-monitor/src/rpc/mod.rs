@@ -415,16 +415,21 @@ async fn read_gzip_body(
     start: Instant,
 ) -> (Result<Vec<u8>, ErrorKind>, Duration) {
     let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
-    let inflated = tokio::task::spawn_blocking(move || inflate(rx, MAX_INFLATED_BYTES));
+    let mut inflated = tokio::task::spawn_blocking(move || inflate(rx, MAX_INFLATED_BYTES));
     loop {
-        match response.chunk().await {
-            Ok(Some(chunk)) => {
-                if tx.send(chunk).is_err() {
-                    break;
-                }
+        tokio::select! {
+            biased;
+            // The inflate ends before the body only on a bad or oversized body.
+            early = &mut inflated => {
+                return (early.unwrap_or(Err(ErrorKind::Decode)), start.elapsed());
             }
-            Ok(None) => break,
-            Err(_) => return (Err(ErrorKind::Transport), start.elapsed()),
+            chunk = response.chunk() => match chunk {
+                Ok(Some(chunk)) => {
+                    let _ = tx.send(chunk);
+                }
+                Ok(None) => break,
+                Err(_) => return (Err(ErrorKind::Transport), start.elapsed()),
+            },
         }
     }
     drop(tx);
@@ -899,10 +904,31 @@ mod tests {
     #[tokio::test]
     async fn read_body_inflates_a_gzip_body() {
         use flate2::{write::GzEncoder, Compression};
-        use std::io::Read;
         let mut encoder = GzEncoder::new(Vec::new(), Compression::fast());
         encoder.write_all(b"abcdef").unwrap();
         let gzipped = encoder.finish().unwrap();
+        let addr = serve_gzip(gzipped.clone(), gzipped.len(), Duration::ZERO);
+        let http = reqwest::Client::builder().no_proxy().build().unwrap();
+        let start = Instant::now();
+        let response = http.get(format!("http://{addr}/")).send().await.unwrap();
+        let (body, _) = read_body(response, start).await;
+        assert_eq!(body.unwrap(), b"abcdef");
+    }
+
+    #[tokio::test]
+    async fn read_body_does_not_wait_after_a_bad_gzip_body() {
+        let addr = serve_gzip(b"this is not gzip".to_vec(), 1024, Duration::from_secs(5));
+        let http = reqwest::Client::builder().no_proxy().build().unwrap();
+        let start = Instant::now();
+        let response = http.get(format!("http://{addr}/")).send().await.unwrap();
+        let (body, latency) = read_body(response, start).await;
+        assert_eq!(body, Err(ErrorKind::Decode));
+        assert!(latency < Duration::from_secs(2));
+    }
+
+    /// Serves one gzip response: `body` under a `content-length` of `len`, then holds the connection for `hold`.
+    fn serve_gzip(body: Vec<u8>, len: usize, hold: Duration) -> std::net::SocketAddr {
+        use std::io::Read;
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let addr = listener.local_addr().unwrap();
         std::thread::spawn(move || {
@@ -915,17 +941,13 @@ mod tests {
             }
             write!(
                 stream,
-                "HTTP/1.1 200 OK\r\ncontent-encoding: gzip\r\ncontent-length: {}\r\n\r\n",
-                gzipped.len()
+                "HTTP/1.1 200 OK\r\ncontent-encoding: gzip\r\ncontent-length: {len}\r\n\r\n"
             )
             .unwrap();
-            stream.write_all(&gzipped).unwrap();
+            stream.write_all(&body).unwrap();
+            std::thread::sleep(hold);
         });
-        let http = reqwest::Client::builder().no_proxy().build().unwrap();
-        let start = Instant::now();
-        let response = http.get(format!("http://{addr}/")).send().await.unwrap();
-        let (body, _) = read_body(response, start).await;
-        assert_eq!(body.unwrap(), b"abcdef");
+        addr
     }
 
     #[test]
