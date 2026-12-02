@@ -1,3 +1,20 @@
+# Reserved so a stop/start (e.g. a machine_type change) keeps each monitor's
+# public IP; providers may allowlist these addresses.
+resource "google_compute_address" "monitor" {
+  for_each    = var.locations
+  name        = "rpc-latency-monitor-${each.key}-ip"
+  region      = each.key
+  description = "Promoted from ephemeral to keep the monitor IP across the #108 resize"
+  depends_on  = [google_project_service.compute]
+}
+
+# The addresses were promoted from the VMs' ephemeral IPs by hand; adopt them.
+import {
+  for_each = var.locations
+  to       = google_compute_address.monitor[each.key]
+  id       = "projects/${var.project_id}/regions/${each.key}/addresses/rpc-latency-monitor-${each.key}-ip"
+}
+
 resource "google_compute_instance" "monitor" {
   for_each     = var.locations
   name         = "rpc-latency-monitor-${each.key}"
@@ -16,7 +33,9 @@ resource "google_compute_instance" "monitor" {
 
   network_interface {
     network = "default"
-    access_config {}
+    access_config {
+      nat_ip = google_compute_address.monitor[each.key].address
+    }
   }
 
   service_account {
