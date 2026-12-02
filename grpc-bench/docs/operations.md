@@ -4,7 +4,7 @@ Installing, configuring and running a subscriber. To try it locally first, see t
 
 ## Requirements
 
-- Rust (see `rust-version` in `Cargo.toml`).
+- Rust stable (pinned by `../rust-toolchain.toml`).
 - Yellowstone gRPC endpoints that permit the configured subscriptions. Unrestricted account or transaction subscriptions need explicit opt-in and can have substantial bandwidth and ClickHouse storage cost; size and load-test before production.
 - A trusted Solana HTTP(S) JSON-RPC endpoint for `getSlot` reference polling.
 - ClickHouse with a database created for the benchmark, and a user authorized to insert into its tables.

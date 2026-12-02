@@ -287,18 +287,18 @@ Grafana board (see [Dashboards](#dashboards)), so a shell is only needed to debu
 metrics cannot explain.
 
 The bare-metal hosts also run the Yellowstone gRPC streaming benchmark from
-[grpc-latency-monitor](https://github.com/solana-foundation/grpc-latency-monitor) as a
-`grpc-bench` systemd unit beside `rpc-monitor` (ansible role `grpc_bench`, pinned by
-`grpc_bench_ref`). It compares Helius LaserStream (nearest region), Triton, Alchemy and QuickNode on
+[`grpc-bench/`](../grpc-bench) as a `grpc-bench` systemd unit beside `rpc-monitor` (ansible role
+`grpc_bench`, built on each host from the deployed commit). It compares Helius LaserStream (nearest region), Triton, Alchemy and QuickNode on
 successful transactions only (`grpc_bench_filters.transactions_failed: false`), and writes
 to the `benchmark` database on the geyser FRA ClickHouse (`clickhouse.tradeonsolana.com`,
 user `benchmark_writer`). Grafana reads it through the `benchmark-clickhouse` datasource (same host, `grafana_readonly`, default database `benchmark`).
-It rolls out separately from rpc-monitor (`deploy/ansible/grpc-bench.yml`, its own Deploy-workflow
-step and `Deploy gRPC Benchmark` Slack messages): on every manual dispatch that reaches metal
-hosts, and on auto-deploys only when the merged commit touches its deploy files. Each rollout runs
-the benchmark's Goose migrations once before any subscriber starts, then publishes its three
-dashboards to their own `grpc-latency` folder on solanafoundation.grafana.net (only that stack;
-override with `GRPC_BENCH_GRAFANA_FOLDER_UID`).
+It rolls out separately from rpc-monitor (`deploy/ansible/grpc-bench.yml`, the
+`Deploy gRPC Benchmark` workflow and Slack messages): on every push to main that touches
+`grpc-bench/` (docs aside), the workspace manifest or lock, or its deploy files, and on manual
+dispatch (optional commit and metal provider). Each rollout runs the benchmark's Goose migrations
+once before any subscriber starts, then publishes its three dashboards from the same commit to
+their own `grpc-latency` folder on solanafoundation.grafana.net (only that stack; override with
+`GRPC_BENCH_GRAFANA_FOLDER_UID`).
 Doppler keys: `GRPC_BENCH_CH_URL` / `_USER` / `_PASSWORD`, `HELIUS_API_KEY`,
 `TRITON_TOKEN` (used against Triton's Riptide endpoint, `riptide.rpcpool.com`), `ALCHEMY_URL` (its `/v2/<key>` is the gRPC x-token), `QUICKNODE_URL` (gRPC on its host at `:443`, path token as x-token), and optionally `GRPC_BENCH_REFERENCE_RPC_URL` (default: the public mainnet RPC).
 

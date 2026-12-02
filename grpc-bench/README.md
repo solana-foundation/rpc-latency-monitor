@@ -21,10 +21,12 @@ cp .env.example .env                       # ClickHouse credentials, provider to
 cargo run --release -- --config config.local.yaml
 ```
 
-Then open <http://localhost:3000>. For production deployments, see [Operations](docs/operations.md).
+Then open <http://localhost:3000>. For production deployments, see [Operations](docs/operations.md). The Solana Foundation deployment runs on the rpc-monitor bare-metal hosts; see [Deployment](../rpc-monitor/README.md#deployment).
+
+This crate is a member of the repository's Cargo workspace: `cargo` commands here build it alone, and the workspace lock (`../Cargo.lock`) pins its dependencies.
 
 ## Docs
 
 [Methodology](docs/methodology.md) · [Accuracy](docs/accuracy.md) · [Operations](docs/operations.md) · [Dashboards](docs/dashboards.md) · [Schema](sql/README.md) · [Example queries](sql/reports.sql) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md)
 
-Licensed under [Apache-2.0](LICENSE).
+Licensed under [Apache-2.0](../LICENSE).

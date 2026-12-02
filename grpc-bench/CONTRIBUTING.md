@@ -11,7 +11,7 @@ existing data in the issue.
 
 ## Development setup
 
-- Rust (see `rust-version` in `Cargo.toml`)
+- Rust stable (pinned by `../rust-toolchain.toml`)
 - Node.js 22 or newer, for the Grafana dashboards
 - Python 3 and the [`clickhouse`](https://clickhouse.com/docs/install) CLI, for the
   dashboard SQL tests
@@ -59,4 +59,4 @@ own `benchmark_rollup_test_*` database. With `docker compose up`, use
 - Update the docs when behavior or configuration changes.
 
 By contributing, you agree that your contributions are licensed under the
-[Apache License 2.0](LICENSE).
+[Apache License 2.0](../LICENSE).
