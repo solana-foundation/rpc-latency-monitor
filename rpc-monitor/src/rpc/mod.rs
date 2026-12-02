@@ -812,4 +812,38 @@ mod tests {
         assert!(latency >= Duration::from_millis(10));
         assert!(latency <= start.elapsed());
     }
+
+    #[tokio::test]
+    async fn client_asks_for_gzip_and_reads_the_decoded_body() {
+        use flate2::{write::GzEncoder, Compression};
+        use std::io::{Read, Write};
+        let mut encoder = GzEncoder::new(Vec::new(), Compression::fast());
+        encoder.write_all(b"abcdef").unwrap();
+        let gzipped = encoder.finish().unwrap();
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let server = std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut request = Vec::new();
+            let mut buf = [0u8; 1024];
+            while !request.windows(4).any(|w| w == b"\r\n\r\n") {
+                let n = stream.read(&mut buf).unwrap();
+                request.extend_from_slice(&buf[..n]);
+            }
+            write!(
+                stream,
+                "HTTP/1.1 200 OK\r\ncontent-encoding: gzip\r\ncontent-length: {}\r\n\r\n",
+                gzipped.len()
+            )
+            .unwrap();
+            stream.write_all(&gzipped).unwrap();
+            String::from_utf8_lossy(&request).to_ascii_lowercase()
+        });
+        let http = RpcClient::build_client(Duration::from_secs(5)).unwrap();
+        let start = Instant::now();
+        let response = http.get(format!("http://{addr}/")).send().await.unwrap();
+        let (body, _) = read_body(response, start).await;
+        assert_eq!(body.unwrap(), b"abcdef");
+        assert!(server.join().unwrap().contains("accept-encoding: gzip"));
+    }
 }
