@@ -18,14 +18,16 @@ on:
       - 'grpc-monitor/**'
       - '!grpc-monitor/**/*.md'
       - '!grpc-monitor/docs/**'
-      # Workspace manifest and lock decide the benchmark's dependencies too.
       - 'Cargo.toml'
-      - 'Cargo.lock'
       - 'rpc-monitor/deploy/ansible/roles/grpc_bench/**'
       - 'rpc-monitor/deploy/ansible/grpc-bench.yml'
-      - 'rpc-monitor/deploy/ansible/group_vars/**'
       - 'rpc-monitor/deploy/ansible/deploy.sh'
       - '.github/workflows/deploy-grpc-monitor.yml'
+      - '.github/scripts/cargo-lock-closure.py'
+      # Shared with rpc-monitor. The gate step below skips the rollout when
+      # their changes don't reach the benchmark.
+      - 'Cargo.lock'
+      - 'rpc-monitor/deploy/ansible/group_vars/all.yml'
   workflow_dispatch:
     inputs:
       ref:
@@ -60,9 +62,41 @@ jobs:
         with:
           fetch-depth: 0
 
+      # Cargo.lock and group_vars/all.yml are shared with rpc-monitor, so a push
+      # touching only them deploys only if it changes what the benchmark builds
+      # (its locked dependency closure) or the shared values its role reads.
+      # Every other trigger path, and every manual dispatch, deploys.
+      - name: Decide whether the benchmark changed
+        id: gate
+        env:
+          EVENT: ${{ github.event_name }}
+          BEFORE: ${{ github.event.before }}
+        run: |
+          set -euo pipefail
+          run() { echo "run=$1" >> "$GITHUB_OUTPUT"; echo "gRPC benchmark rollout: run=$1 ($2)"; exit 0; }
+          [ "$EVENT" = push ] || run true "$EVENT"
+          git cat-file -e "${BEFORE}^{commit}" 2>/dev/null || run true "previous main ${BEFORE:0:7} not available"
+          CHANGED="$(git diff --name-only "$BEFORE" "$GITHUB_SHA")"
+          DIRECT="$(printf '%s\n' "$CHANGED" \
+            | grep -vxE 'Cargo\.lock|rpc-monitor/deploy/ansible/group_vars/all\.yml' \
+            | grep -E '^(grpc-monitor/|Cargo\.toml$|rpc-monitor/deploy/ansible/(roles/grpc_bench/|grpc-bench\.yml$|deploy\.sh$)|\.github/(workflows/deploy-grpc-monitor\.yml|scripts/cargo-lock-closure\.py)$)' \
+            | grep -vE '^grpc-monitor/(.*\.md|docs/.*)$' || true)"
+          [ -z "$DIRECT" ] || run true "benchmark files changed: $(echo $DIRECT | cut -c1-200)"
+          closure() { git show "$1:Cargo.lock" > "$RUNNER_TEMP/lock" && python3 .github/scripts/cargo-lock-closure.py "$RUNNER_TEMP/lock" solana-streaming-benchmark; }
+          if printf '%s\n' "$CHANGED" | grep -qx 'Cargo.lock' && [ "$(closure "$BEFORE")" != "$(closure "$GITHUB_SHA")" ]; then
+            run true "Cargo.lock changes the benchmark's dependencies"
+          fi
+          shared() { git show "$1:rpc-monitor/deploy/ansible/group_vars/all.yml" | grep -E '^(conf_dir|data_dir|run_user):' || true; }
+          if printf '%s\n' "$CHANGED" | grep -qx 'rpc-monitor/deploy/ansible/group_vars/all.yml' && [ "$(shared "$BEFORE")" != "$(shared "$GITHUB_SHA")" ]; then
+            run true "shared group_vars the benchmark reads changed"
+          fi
+          run false "nothing in this push changes the benchmark"
+
       - uses: dopplerhq/cli-action@014df23b1329b615816a38eb5f473bb9000700b1 # v3
+        if: steps.gate.outputs.run == 'true'
 
       - name: Fetch Slack webhook from Doppler
+        if: steps.gate.outputs.run == 'true'
         env:
           DOPPLER_TOKEN: ${{ secrets.DOPPLER_TOKEN }}
         run: |
@@ -77,6 +111,7 @@ jobs:
 
       - name: Resolve gRPC benchmark rollout
         id: grpc
+        if: steps.gate.outputs.run == 'true'
         env:
           EVENT: ${{ github.event_name }}
           INPUT_REF: ${{ inputs.ref || '' }}
@@ -121,7 +156,7 @@ jobs:
           } >> "$GITHUB_OUTPUT"
 
       - name: Notify Slack — gRPC benchmark deploy started
-        if: env.SLACK_WEBHOOK != ''
+        if: steps.gate.outputs.run == 'true' && env.SLACK_WEBHOOK != ''
         env:
           FIELDS: ${{ steps.grpc.outputs.fields }}
           REF: ${{ steps.grpc.outputs.ref }}
@@ -136,6 +171,7 @@ jobs:
 
       - name: Deploy gRPC benchmark (metal)
         id: grpc_deploy
+        if: steps.gate.outputs.run == 'true'
         env:
           DOPPLER_TOKEN: ${{ secrets.DOPPLER_TOKEN }}
           GRPC_BENCH_REF: ${{ steps.grpc.outputs.ref }}

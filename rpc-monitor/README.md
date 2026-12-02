@@ -294,8 +294,10 @@ to the `benchmark` database on the geyser FRA ClickHouse (`clickhouse.tradeonsol
 user `benchmark_writer`). Grafana reads it through the `benchmark-clickhouse` datasource (same host, `grafana_readonly`, default database `benchmark`).
 It rolls out separately from rpc-monitor (`deploy/ansible/grpc-bench.yml`, the
 `Deploy gRPC Benchmark` workflow, concurrency group and Slack messages): on every push to main that touches
-`grpc-monitor/` (docs aside), the workspace manifest or lock, or its deploy files, and on manual
-dispatch (optional commit and metal provider). Each rollout runs the benchmark's Goose migrations
+`grpc-monitor/` (docs aside), the workspace manifest or its deploy files, and on manual dispatch
+(optional commit and metal provider). A push that only changes the shared `Cargo.lock` or
+`group_vars/all.yml` deploys it only when that changes the benchmark's locked dependencies or the
+shared values its role reads, so routine rpc-monitor dependency bumps don't restart it. Each rollout runs the benchmark's Goose migrations
 once before any subscriber starts, then publishes its three dashboards from the same commit to
 their own `grpc-latency` folder on solanafoundation.grafana.net (only that stack; override with
 `GRPC_BENCH_GRAFANA_FOLDER_UID`).
