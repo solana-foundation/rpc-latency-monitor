@@ -96,6 +96,8 @@ gpa_targets:
     program: TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA
     data_size: 165
     memcmp: [{ offset: 32, bytes: "9WzDXwBbmkg8ZTbNMqUxvQRAyrZzDsGYdLVL9zYtAWWM" }]
-  - name: vote_accounts
-    program: Vote111111111111111111111111111111111111111
-    data_size: 3762
+  # Stake accounts by withdrawer. The withdrawer is the Jito stake pool's withdraw authority.
+  - name: stake_by_withdrawer
+    program: Stake11111111111111111111111111111111111111
+    data_size: 200
+    memcmp: [{ offset: 44, bytes: "6iQKfEyhr3bZMotVkW6beNZz5CPAkiwvgV2CTje9pVSS" }]
