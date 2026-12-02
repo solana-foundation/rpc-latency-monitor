@@ -11,7 +11,7 @@ repository = "https://github.com/solana-foundation/rpc-latency-monitor"
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "signal", "time", "sync", "net"] }
 
 # HTTP: outbound RPC client + inbound metrics/health server
-reqwest = { version = "0.13", default-features = false, features = ["json", "rustls", "query"] }
+reqwest = { version = "0.13", default-features = false, features = ["json", "rustls", "query", "gzip"] }
 axum = "0.8"
 
 # Serialization / config. YAML parsing is provided by figment's `yaml` feature,
@@ -42,4 +42,5 @@ rand = "0.10"
 clap = { version = "4", features = ["derive", "env"] }
 
 [dev-dependencies]
+flate2 = "1"
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "time", "sync", "test-util"] }
