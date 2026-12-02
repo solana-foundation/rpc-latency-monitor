@@ -331,7 +331,7 @@ fn rotated_target(
     rotation: usize,
 ) -> Option<GpaTarget> {
     match method {
-        RpcMethod::GetProgramAccounts => {
+        RpcMethod::GetProgramAccounts | RpcMethod::GetProgramAccountsGzip => {
             let total = targets.len() + derived.len();
             if total == 0 {
                 return None;

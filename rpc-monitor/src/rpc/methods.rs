@@ -38,6 +38,7 @@ pub enum RpcMethod {
     GetAccountInfo,
     GetMultipleAccounts,
     GetProgramAccounts,
+    GetProgramAccountsGzip,
     GetTokenAccountsByOwner,
     GetBlockRecent,
     GetBlockArchival,
@@ -56,6 +57,7 @@ impl RpcMethod {
             Self::GetAccountInfo => "getAccountInfo",
             Self::GetMultipleAccounts => "getMultipleAccounts",
             Self::GetProgramAccounts => "getProgramAccounts",
+            Self::GetProgramAccountsGzip => "getProgramAccounts_gzip",
             Self::GetTokenAccountsByOwner => "getTokenAccountsByOwner",
             Self::GetBlockRecent => "getBlock_recent",
             Self::GetBlockArchival => "getBlock_archival",
@@ -73,12 +75,18 @@ impl RpcMethod {
             Self::GetLatestBlockhash => "getLatestBlockhash",
             Self::GetAccountInfo => "getAccountInfo",
             Self::GetMultipleAccounts => "getMultipleAccounts",
-            Self::GetProgramAccounts => "getProgramAccounts",
+            Self::GetProgramAccounts | Self::GetProgramAccountsGzip => "getProgramAccounts",
             Self::GetTokenAccountsByOwner => "getTokenAccountsByOwner",
             Self::GetBlockRecent | Self::GetBlockArchival => "getBlock",
             Self::GetTransactionRecent | Self::GetTransactionArchival => "getTransaction",
             Self::GetSignaturesForAddress => "getSignaturesForAddress",
         }
+    }
+
+    /// The check asks for a gzip body. All other checks ask for a plain body.
+    #[inline]
+    pub const fn gzip(self) -> bool {
+        matches!(self, Self::GetProgramAccountsGzip)
     }
 
     pub fn build_params(self, ctx: &RequestContext) -> Option<Value> {
@@ -93,7 +101,7 @@ impl RpcMethod {
                 let accounts = pick_batch(&ctx.recent_accounts, ctx.tip_slot);
                 json!([accounts, { "encoding": "base64", "commitment": "processed" }])
             }
-            Self::GetProgramAccounts => {
+            Self::GetProgramAccounts | Self::GetProgramAccountsGzip => {
                 let target = ctx.gpa_target.as_ref()?;
                 json!([target.program, {
                     "encoding": "base64",
@@ -140,10 +148,12 @@ impl RpcMethod {
             Self::GetMultipleAccounts => value_of(result)
                 .as_array()
                 .is_some_and(|a| a.iter().any(|entry| !entry.is_null())),
-            Self::GetProgramAccounts => match ctx.gpa_target.as_ref() {
-                Some(target) => entries_match(result, target),
-                None => false,
-            },
+            Self::GetProgramAccounts | Self::GetProgramAccountsGzip => {
+                match ctx.gpa_target.as_ref() {
+                    Some(target) => entries_match(result, target),
+                    None => false,
+                }
+            }
             Self::GetTokenAccountsByOwner => match ctx.gpa_target.as_ref() {
                 Some(target) => entries_match(result, target),
                 None => entries_match(result, &builtin_token_owner_target()),
@@ -197,9 +207,13 @@ impl RpcMethod {
                 slot: self.probed_slot(ctx)?,
                 blockhash: non_empty_string(result.get("blockhash"))?,
             }),
-            Self::GetProgramAccounts | Self::GetTokenAccountsByOwner => {
+            Self::GetProgramAccounts
+            | Self::GetProgramAccountsGzip
+            | Self::GetTokenAccountsByOwner => {
                 let target = match self {
-                    Self::GetProgramAccounts => ctx.gpa_target.clone()?,
+                    Self::GetProgramAccounts | Self::GetProgramAccountsGzip => {
+                        ctx.gpa_target.clone()?
+                    }
                     _ => ctx
                         .gpa_target
                         .clone()
@@ -250,6 +264,7 @@ impl RpcMethod {
             Self::GetLatestBlockhash
             | Self::GetMultipleAccounts
             | Self::GetProgramAccounts
+            | Self::GetProgramAccountsGzip
             | Self::GetTokenAccountsByOwner => result.get("context")?.get("slot")?.as_u64(),
             Self::GetSignaturesForAddress => result.as_array()?.first()?.get("slot")?.as_u64(),
             Self::GetHealth

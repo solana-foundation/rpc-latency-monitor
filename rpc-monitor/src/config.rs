@@ -213,11 +213,12 @@ impl Config {
         {
             bail!("config: reference_slot.source is 'endpoint' but no endpoint is set");
         }
-        if self
-            .checks
-            .iter()
-            .any(|c| c.method == RpcMethod::GetProgramAccounts)
-            && self.gpa_targets.is_empty()
+        if self.checks.iter().any(|c| {
+            matches!(
+                c.method,
+                RpcMethod::GetProgramAccounts | RpcMethod::GetProgramAccountsGzip
+            )
+        }) && self.gpa_targets.is_empty()
         {
             bail!("config: get_program_accounts check requires at least one gpa_target");
         }

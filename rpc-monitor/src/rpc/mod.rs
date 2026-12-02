@@ -6,7 +6,12 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
-use reqwest::header::{HeaderMap, HeaderValue, CACHE_CONTROL, PRAGMA};
+use std::io::Write;
+
+use flate2::write::GzDecoder;
+use reqwest::header::{
+    HeaderMap, HeaderValue, ACCEPT_ENCODING, CACHE_CONTROL, CONTENT_ENCODING, PRAGMA,
+};
 use reqwest::StatusCode;
 use serde_json::Value;
 use tokio::sync::Semaphore;
@@ -289,6 +294,9 @@ impl RpcClient {
 
         let http = self.client_for(url);
         let mut request = http.post(url).json(&body);
+        if method.gzip() {
+            request = request.header(ACCEPT_ENCODING, "gzip");
+        }
         if let Some(timeout) = timeout {
             request = request.timeout(timeout);
         }
@@ -327,7 +335,7 @@ impl RpcClient {
                 }
             }
             Ok(bytes) => classify(http_status, &bytes, method, ctx),
-            Err(_) => Parsed::error(ErrorKind::Transport),
+            Err(kind) => Parsed::error(kind),
         };
         Some(CallResult {
             latency,
@@ -365,21 +373,38 @@ impl Parsed {
 }
 
 /// Reads the body chunk by chunk. The latency stops at the last chunk, before the chunks are joined.
+/// A gzip body is inflated chunk by chunk as it arrives, so the latency includes the inflate.
 async fn read_body(
     mut response: reqwest::Response,
     start: Instant,
-) -> (reqwest::Result<Vec<u8>>, Duration) {
+) -> (Result<Vec<u8>, ErrorKind>, Duration) {
+    let gzip = response
+        .headers()
+        .get(CONTENT_ENCODING)
+        .is_some_and(|value| value.as_bytes().eq_ignore_ascii_case(b"gzip"));
+    let mut inflater = gzip.then(|| GzDecoder::new(Vec::new()));
     let mut chunks = Vec::new();
     let mut len = 0;
     loop {
         match response.chunk().await {
-            Ok(Some(chunk)) => {
-                len += chunk.len();
-                chunks.push(chunk);
-            }
+            Ok(Some(chunk)) => match inflater.as_mut() {
+                Some(inflater) => {
+                    if inflater.write_all(&chunk).is_err() {
+                        return (Err(ErrorKind::Decode), start.elapsed());
+                    }
+                }
+                None => {
+                    len += chunk.len();
+                    chunks.push(chunk);
+                }
+            },
             Ok(None) => break,
-            Err(error) => return (Err(error), start.elapsed()),
+            Err(_) => return (Err(ErrorKind::Transport), start.elapsed()),
         }
+    }
+    if let Some(inflater) = inflater {
+        let body = inflater.finish().map_err(|_| ErrorKind::Decode);
+        return (body, start.elapsed());
     }
     let latency = start.elapsed();
     let mut body = Vec::with_capacity(len);
@@ -811,5 +836,46 @@ mod tests {
         assert_eq!(body.unwrap(), b"abcdef");
         assert!(latency >= Duration::from_millis(10));
         assert!(latency <= start.elapsed());
+    }
+
+    #[tokio::test]
+    async fn read_body_inflates_a_gzip_body() {
+        use flate2::{write::GzEncoder, Compression};
+        use std::io::Read;
+        let mut encoder = GzEncoder::new(Vec::new(), Compression::fast());
+        encoder.write_all(b"abcdef").unwrap();
+        let gzipped = encoder.finish().unwrap();
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut request = Vec::new();
+            let mut buf = [0u8; 1024];
+            while !request.windows(4).any(|w| w == b"\r\n\r\n") {
+                let n = stream.read(&mut buf).unwrap();
+                request.extend_from_slice(&buf[..n]);
+            }
+            write!(
+                stream,
+                "HTTP/1.1 200 OK\r\ncontent-encoding: gzip\r\ncontent-length: {}\r\n\r\n",
+                gzipped.len()
+            )
+            .unwrap();
+            stream.write_all(&gzipped).unwrap();
+        });
+        let http = reqwest::Client::builder().no_proxy().build().unwrap();
+        let start = Instant::now();
+        let response = http.get(format!("http://{addr}/")).send().await.unwrap();
+        let (body, _) = read_body(response, start).await;
+        assert_eq!(body.unwrap(), b"abcdef");
+    }
+
+    #[test]
+    fn only_the_gzip_check_asks_for_gzip() {
+        let gzip = RpcMethod::GetProgramAccountsGzip;
+        assert!(gzip.gzip());
+        assert!(!RpcMethod::GetProgramAccounts.gzip());
+        assert_eq!(gzip.label(), "getProgramAccounts_gzip");
+        assert_eq!(gzip.rpc_name(), "getProgramAccounts");
     }
 }
