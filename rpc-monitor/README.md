@@ -287,14 +287,14 @@ Grafana board (see [Dashboards](#dashboards)), so a shell is only needed to debu
 metrics cannot explain.
 
 The bare-metal hosts also run the Yellowstone gRPC streaming benchmark from
-[`grpc-bench/`](../grpc-bench) as a `grpc-bench` systemd unit beside `rpc-monitor` (ansible role
+[`grpc-monitor/`](../grpc-monitor) as a `grpc-bench` systemd unit beside `rpc-monitor` (ansible role
 `grpc_bench`, built on each host from the deployed commit). It compares Helius LaserStream (nearest region), Triton, Alchemy and QuickNode on
 successful transactions only (`grpc_bench_filters.transactions_failed: false`), and writes
 to the `benchmark` database on the geyser FRA ClickHouse (`clickhouse.tradeonsolana.com`,
 user `benchmark_writer`). Grafana reads it through the `benchmark-clickhouse` datasource (same host, `grafana_readonly`, default database `benchmark`).
 It rolls out separately from rpc-monitor (`deploy/ansible/grpc-bench.yml`, the
 `Deploy gRPC Benchmark` workflow, concurrency group and Slack messages): on every push to main that touches
-`grpc-bench/` (docs aside), the workspace manifest or lock, or its deploy files, and on manual
+`grpc-monitor/` (docs aside), the workspace manifest or lock, or its deploy files, and on manual
 dispatch (optional commit and metal provider). Each rollout runs the benchmark's Goose migrations
 once before any subscriber starts, then publishes its three dashboards from the same commit to
 their own `grpc-latency` folder on solanafoundation.grafana.net (only that stack; override with

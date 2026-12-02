@@ -23,7 +23,7 @@ cargo run --release -- --config config.local.yaml
 
 Then open <http://localhost:3000>. For production deployments, see [Operations](docs/operations.md). The Solana Foundation deployment runs on the rpc-monitor bare-metal hosts; see [Deployment](../rpc-monitor/README.md#deployment).
 
-This crate is a member of the repository's Cargo workspace: `cargo` commands here build it alone, and the workspace lock (`../Cargo.lock`) pins its dependencies. Run the commands in this README and in `docs/`, `sql/` and `CONTRIBUTING.md` from `grpc-bench/`.
+This crate is a member of the repository's Cargo workspace: `cargo` commands here build it alone, and the workspace lock (`../Cargo.lock`) pins its dependencies. Run the commands in this README and in `docs/`, `sql/` and `CONTRIBUTING.md` from `grpc-monitor/`.
 
 ## Docs
 

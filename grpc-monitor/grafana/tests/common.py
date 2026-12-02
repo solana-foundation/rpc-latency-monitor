@@ -19,7 +19,7 @@ ANCHOR = dt.datetime.now(dt.timezone.utc).replace(minute=0, second=0, microsecon
 
 
 def tsx(program):
-    """Run a TypeScript snippet from grpc-bench/ and parse its JSON output."""
+    """Run a TypeScript snippet from grpc-monitor/ and parse its JSON output."""
     return json.loads(subprocess.check_output(
         [str(ROOT / 'grafana/node_modules/.bin/tsx'), '-e', program], cwd=ROOT, text=True))
 

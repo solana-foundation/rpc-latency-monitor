@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["rpc-monitor", "grpc-bench"]
+members = ["rpc-monitor", "grpc-monitor"]
 
 [profile.release]
 opt-level = 3

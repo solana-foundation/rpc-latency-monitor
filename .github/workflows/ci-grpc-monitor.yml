@@ -1,27 +1,27 @@
 name: CI (gRPC benchmark)
 
-# Dashboard and ClickHouse rollup checks for grpc-bench/. Rust fmt, clippy and
+# Dashboard and ClickHouse rollup checks for grpc-monitor/. Rust fmt, clippy and
 # tests for the whole workspace run in ci.yml.
 on:
   push:
     branches: [main]
     paths:
-      - 'grpc-bench/**'
+      - 'grpc-monitor/**'
       - 'Cargo.toml'
       - 'Cargo.lock'
-      - '.github/workflows/ci-grpc-bench.yml'
+      - '.github/workflows/ci-grpc-monitor.yml'
   pull_request:
     paths:
-      - 'grpc-bench/**'
+      - 'grpc-monitor/**'
       - 'Cargo.toml'
       - 'Cargo.lock'
-      - '.github/workflows/ci-grpc-bench.yml'
+      - '.github/workflows/ci-grpc-monitor.yml'
 
 permissions:
   contents: read
 
 concurrency:
-  group: ci-grpc-bench-${{ github.ref }}
+  group: ci-grpc-monitor-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -34,23 +34,23 @@ jobs:
         with:
           node-version: 22
           cache: npm
-          cache-dependency-path: grpc-bench/grafana/package-lock.json
-      - run: npm --prefix grpc-bench/grafana ci
-      - run: npm --prefix grpc-bench/grafana run check
+          cache-dependency-path: grpc-monitor/grafana/package-lock.json
+      - run: npm --prefix grpc-monitor/grafana ci
+      - run: npm --prefix grpc-monitor/grafana run check
       - name: Generated dashboards are up to date
         run: |
-          npm --prefix grpc-bench/grafana run build
-          git diff --exit-code -- 'grpc-bench/grafana/*.json' || {
-            echo "::error::Dashboard JSON is stale: run 'npm --prefix grpc-bench/grafana run build' and commit the result."
+          npm --prefix grpc-monitor/grafana run build
+          git diff --exit-code -- 'grpc-monitor/grafana/*.json' || {
+            echo "::error::Dashboard JSON is stale: run 'npm --prefix grpc-monitor/grafana run build' and commit the result."
             exit 1
           }
-      # Same release as grpc-bench/compose.yaml and the rollups job, not the moving master build.
+      # Same release as grpc-monitor/compose.yaml and the rollups job, not the moving master build.
       - name: Install the clickhouse CLI
         run: |
           docker create --name clickhouse clickhouse/clickhouse-server:26.3
           sudo docker cp -L clickhouse:/usr/bin/clickhouse /usr/local/bin/clickhouse
           docker rm clickhouse
-      - run: npm --prefix grpc-bench/grafana test
+      - run: npm --prefix grpc-monitor/grafana test
 
   rollups:
     name: Rollups integration
@@ -80,7 +80,7 @@ jobs:
         with:
           node-version: 22
           cache: npm
-          cache-dependency-path: grpc-bench/grafana/package-lock.json
-      - run: npm --prefix grpc-bench/grafana ci
+          cache-dependency-path: grpc-monitor/grafana/package-lock.json
+      - run: npm --prefix grpc-monitor/grafana ci
       - run: cargo build --tests --locked -p solana-streaming-benchmark
-      - run: npm --prefix grpc-bench/grafana run test:rollups
+      - run: npm --prefix grpc-monitor/grafana run test:rollups

@@ -4,7 +4,7 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 # PLAYBOOK=monitor.yml (rpc-monitor, needs IMAGE_SHA) or grpc-bench.yml (the
-# gRPC benchmark from grpc-bench/ at GRPC_BENCH_REF, default this checkout's
+# gRPC benchmark from grpc-monitor/ at GRPC_BENCH_REF, default this checkout's
 # HEAD, then publishes its dashboards from that same commit).
 PLAYBOOK="${PLAYBOOK:-monitor.yml}"
 IMAGE_SHA="${IMAGE_SHA:-}"
@@ -20,7 +20,7 @@ case "$PLAYBOOK" in
     # The role wants a full sha that is on the foundation's main; resolving
     # here also accepts short shas and fails early on unknown ones.
     GRPC_BENCH_REF="$(git -C "$SCRIPT_DIR" rev-parse --verify "${GRPC_BENCH_REF:-HEAD}^{commit}")"
-    echo "deploying grpc-bench ref: $GRPC_BENCH_REF"
+    echo "deploying grpc-monitor ref: $GRPC_BENCH_REF"
     ;;
   *) echo "unknown PLAYBOOK: $PLAYBOOK (monitor.yml|grpc-bench.yml)" >&2; exit 1 ;;
 esac
@@ -82,7 +82,7 @@ else
     -d "{\"uid\":\"${BENCH_FOLDER_UID}\",\"title\":\"${BENCH_FOLDER_UID}\"}")"
   case "$code" in 200|409|412) ;; *) echo "error: creating Grafana folder ${BENCH_FOLDER_UID} returned HTTP $code" >&2; exit 1 ;; esac
   for name in solana-streaming-benchmark solana-streaming-head-to-head solana-streaming-overview; do
-    git show "${GRPC_BENCH_REF}:grpc-bench/grafana/${name}.json" \
+    git show "${GRPC_BENCH_REF}:grpc-monitor/grafana/${name}.json" \
       | jq --arg folder "$BENCH_FOLDER_UID" \
         '{dashboard: (. + {id: null}), folderUid: $folder, overwrite: true}' \
       | curl -sS --fail-with-body -X POST "$GRAFANA_API_URL/api/dashboards/db" \

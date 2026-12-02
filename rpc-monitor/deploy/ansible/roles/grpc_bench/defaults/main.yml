@@ -1,6 +1,6 @@
 ---
 # Full 40-char commit sha on solana-foundation/rpc-latency-monitor main; the
-# benchmark builds from grpc-bench/ at that commit. deploy.sh sets it from
+# benchmark builds from grpc-monitor/ at that commit. deploy.sh sets it from
 # GRPC_BENCH_REF (default: the checkout's HEAD). Empty skips the benchmark.
 grpc_bench_ref: ""
 grpc_bench_repo: "solana-foundation/rpc-latency-monitor"

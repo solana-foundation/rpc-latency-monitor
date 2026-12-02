@@ -1,6 +1,6 @@
 name: Deploy gRPC Benchmark
 
-# The Yellowstone gRPC benchmark (grpc-bench/) rolls out to the metal hosts on
+# The Yellowstone gRPC benchmark (grpc-monitor/) rolls out to the metal hosts on
 # its own: on every push to main that touches it or its deploy files, or by
 # hand.
 #
@@ -15,9 +15,9 @@ on:
   push:
     branches: [main]
     paths:
-      - 'grpc-bench/**'
-      - '!grpc-bench/**/*.md'
-      - '!grpc-bench/docs/**'
+      - 'grpc-monitor/**'
+      - '!grpc-monitor/**/*.md'
+      - '!grpc-monitor/docs/**'
       # Workspace manifest and lock decide the benchmark's dependencies too.
       - 'Cargo.toml'
       - 'Cargo.lock'
@@ -25,7 +25,7 @@ on:
       - 'rpc-monitor/deploy/ansible/grpc-bench.yml'
       - 'rpc-monitor/deploy/ansible/group_vars/**'
       - 'rpc-monitor/deploy/ansible/deploy.sh'
-      - '.github/workflows/deploy-grpc-bench.yml'
+      - '.github/workflows/deploy-grpc-monitor.yml'
   workflow_dispatch:
     inputs:
       ref:
@@ -43,7 +43,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: deploy-grpc-bench
+  group: deploy-grpc-monitor
   cancel-in-progress: false
 
 jobs:

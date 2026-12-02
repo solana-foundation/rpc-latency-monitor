@@ -175,7 +175,7 @@
           - benchmark_goose_db_version
           - up
       args:
-        chdir: "{{ grpc_bench_src_dir }}/grpc-bench"
+        chdir: "{{ grpc_bench_src_dir }}/grpc-monitor"
       environment:
         GOOSE_DRIVER: clickhouse
         GOOSE_MIGRATION_DIR: sql/migrations
