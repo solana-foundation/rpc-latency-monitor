@@ -1,10 +1,15 @@
 ---
-# Full 40-char commit sha on solana-foundation/grpc-latency-monitor main
-# (override per deploy with GRPC_BENCH_REF). Empty skips the benchmark.
-grpc_bench_ref: "1d7f30b54a4f4317e0533e364e9b49bfb5c03d6e"
-grpc_bench_repo: "solana-foundation/grpc-latency-monitor"
+# Full 40-char commit sha on solana-foundation/rpc-latency-monitor main; the
+# benchmark builds from grpc-monitor/ at that commit. deploy.sh sets it from
+# GRPC_BENCH_REF (default: the checkout's HEAD). Empty skips the benchmark.
+grpc_bench_ref: ""
+grpc_bench_repo: "solana-foundation/rpc-latency-monitor"
 grpc_bench_tarball_url: "https://codeload.github.com/{{ grpc_bench_repo }}/tar.gz/{{ grpc_bench_ref }}"
-grpc_bench_src_dir: "{{ ansible_user_dir }}/grpc-latency-monitor-src"
+# Kept apart from the monitor role's checkout: the two roll out independently
+# and each clears its own source dir (keeping its cargo target cache).
+grpc_bench_src_dir: "{{ ansible_user_dir }}/grpc-bench-src"
+# Source dir used before the benchmark moved into this repo; removed on deploy.
+grpc_bench_legacy_src_dir: "{{ ansible_user_dir }}/grpc-latency-monitor-src"
 grpc_bench_bin: "/usr/local/bin/solana-streaming-benchmark"
 
 grpc_bench_conf: "{{ conf_dir }}/grpc-bench.yaml"

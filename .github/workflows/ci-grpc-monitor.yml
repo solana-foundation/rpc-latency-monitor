@@ -1,0 +1,86 @@
+name: CI (gRPC benchmark)
+
+# Dashboard and ClickHouse rollup checks for grpc-monitor/. Rust fmt, clippy and
+# tests for the whole workspace run in ci.yml.
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'grpc-monitor/**'
+      - 'Cargo.toml'
+      - 'Cargo.lock'
+      - '.github/workflows/ci-grpc-monitor.yml'
+  pull_request:
+    paths:
+      - 'grpc-monitor/**'
+      - 'Cargo.toml'
+      - 'Cargo.lock'
+      - '.github/workflows/ci-grpc-monitor.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-grpc-monitor-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  dashboards:
+    name: Dashboards
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: grpc-monitor/grafana/package-lock.json
+      - run: npm --prefix grpc-monitor/grafana ci
+      - run: npm --prefix grpc-monitor/grafana run check
+      - name: Generated dashboards are up to date
+        run: |
+          npm --prefix grpc-monitor/grafana run build
+          git diff --exit-code -- 'grpc-monitor/grafana/*.json' || {
+            echo "::error::Dashboard JSON is stale: run 'npm --prefix grpc-monitor/grafana run build' and commit the result."
+            exit 1
+          }
+      # Same release as grpc-monitor/compose.yaml and the rollups job, not the moving master build.
+      - name: Install the clickhouse CLI
+        run: |
+          docker create --name clickhouse clickhouse/clickhouse-server:26.3
+          sudo docker cp -L clickhouse:/usr/bin/clickhouse /usr/local/bin/clickhouse
+          docker rm clickhouse
+      - run: npm --prefix grpc-monitor/grafana test
+
+  rollups:
+    name: Rollups integration
+    runs-on: ubuntu-latest
+    services:
+      clickhouse:
+        image: clickhouse/clickhouse-server:26.3
+        env:
+          CLICKHOUSE_DB: benchmark
+          CLICKHOUSE_USER: bench
+          CLICKHOUSE_PASSWORD: bench
+          CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT: 1
+        ports:
+          - 8123:8123
+        options: >-
+          --health-cmd "clickhouse-client --user bench --password bench --query 'SELECT 1'"
+          --health-interval 5s --health-timeout 5s --health-retries 20
+    env:
+      BENCH_CH_URL: http://127.0.0.1:8123
+      BENCH_CH_USER: bench
+      BENCH_CH_PASSWORD: bench
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: grpc-monitor/grafana/package-lock.json
+      - run: npm --prefix grpc-monitor/grafana ci
+      - run: cargo build --tests --locked -p solana-streaming-benchmark
+      - run: npm --prefix grpc-monitor/grafana run test:rollups

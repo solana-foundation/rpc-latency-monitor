@@ -1,0 +1,203 @@
+name: Deploy gRPC Benchmark
+
+# The Yellowstone gRPC benchmark (grpc-monitor/) rolls out to the metal hosts on
+# its own: on every push to main that touches it or its deploy files, or by
+# hand.
+#
+# It has its own concurrency group. GitHub keeps one pending run per group and
+# cancels the older one, so sharing deploy.yml's group would let an rpc-monitor
+# deploy drop a queued benchmark rollout that nothing else retries. Within this
+# group a newer run replaces a pending one and deploys a newer main, so the
+# dropped change still ships (unless the newer run is a manual dispatch pinned
+# to an older ref). Running beside an rpc-monitor rollout is safe:
+# the roles use separate source dirs and only the monitor role touches apt.
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'grpc-monitor/**'
+      - '!grpc-monitor/**/*.md'
+      - '!grpc-monitor/docs/**'
+      - 'Cargo.toml'
+      - 'rpc-monitor/deploy/ansible/roles/grpc_bench/**'
+      - 'rpc-monitor/deploy/ansible/grpc-bench.yml'
+      - 'rpc-monitor/deploy/ansible/deploy.sh'
+      - '.github/workflows/deploy-grpc-monitor.yml'
+      - '.github/scripts/cargo-lock-closure.py'
+      # Shared with rpc-monitor. The gate step below skips the rollout when
+      # their changes don't reach the benchmark.
+      - 'Cargo.lock'
+      - 'rpc-monitor/deploy/ansible/group_vars/all.yml'
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: "Commit sha to deploy, on main (blank = this run's commit)"
+        required: false
+        default: ""
+      provider:
+        description: "Which metal provider(s) to deploy to"
+        type: choice
+        options: [all, latitude, tsw]
+        default: all
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-grpc-monitor
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: Deploy gRPC benchmark (${{ inputs.provider || 'all' }})
+    runs-on: [self-hosted, rpc-latency]
+    environment: prod
+    env:
+      DOPPLER_PROJECT: rpc-latency-monitor
+      DOPPLER_CONFIG: prd
+      PROVIDER: ${{ inputs.provider || 'all' }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+
+      # Cargo.lock and group_vars/all.yml are shared with rpc-monitor, so a push
+      # touching only them deploys only if it changes what the benchmark builds
+      # (its locked dependency closure) or the shared values its role reads.
+      # Every other trigger path, and every manual dispatch, deploys.
+      - name: Decide whether the benchmark changed
+        id: gate
+        env:
+          EVENT: ${{ github.event_name }}
+          BEFORE: ${{ github.event.before }}
+        run: |
+          set -euo pipefail
+          run() { echo "run=$1" >> "$GITHUB_OUTPUT"; echo "gRPC benchmark rollout: run=$1 ($2)"; exit 0; }
+          [ "$EVENT" = push ] || run true "$EVENT"
+          git cat-file -e "${BEFORE}^{commit}" 2>/dev/null || run true "previous main ${BEFORE:0:7} not available"
+          CHANGED="$(git diff --name-only "$BEFORE" "$GITHUB_SHA")"
+          DIRECT="$(printf '%s\n' "$CHANGED" \
+            | grep -vxE 'Cargo\.lock|rpc-monitor/deploy/ansible/group_vars/all\.yml' \
+            | grep -E '^(grpc-monitor/|Cargo\.toml$|rpc-monitor/deploy/ansible/(roles/grpc_bench/|grpc-bench\.yml$|deploy\.sh$)|\.github/(workflows/deploy-grpc-monitor\.yml|scripts/cargo-lock-closure\.py)$)' \
+            | grep -vE '^grpc-monitor/(.*\.md|docs/.*)$' || true)"
+          [ -z "$DIRECT" ] || run true "benchmark files changed: $(echo $DIRECT | cut -c1-200)"
+          closure() { git show "$1:Cargo.lock" > "$RUNNER_TEMP/lock" && python3 .github/scripts/cargo-lock-closure.py "$RUNNER_TEMP/lock" solana-streaming-benchmark; }
+          if printf '%s\n' "$CHANGED" | grep -qx 'Cargo.lock' && [ "$(closure "$BEFORE")" != "$(closure "$GITHUB_SHA")" ]; then
+            run true "Cargo.lock changes the benchmark's dependencies"
+          fi
+          shared() { git show "$1:rpc-monitor/deploy/ansible/group_vars/all.yml" | grep -E '^(conf_dir|data_dir|run_user):' || true; }
+          if printf '%s\n' "$CHANGED" | grep -qx 'rpc-monitor/deploy/ansible/group_vars/all.yml' && [ "$(shared "$BEFORE")" != "$(shared "$GITHUB_SHA")" ]; then
+            run true "shared group_vars the benchmark reads changed"
+          fi
+          run false "nothing in this push changes the benchmark"
+
+      - uses: dopplerhq/cli-action@014df23b1329b615816a38eb5f473bb9000700b1 # v3
+        if: steps.gate.outputs.run == 'true'
+
+      - name: Fetch Slack webhook from Doppler
+        if: steps.gate.outputs.run == 'true'
+        env:
+          DOPPLER_TOKEN: ${{ secrets.DOPPLER_TOKEN }}
+        run: |
+          set -euo pipefail
+          if URL=$(doppler secrets get SLACK_DEPLOY_WEBHOOK_URL --plain \
+                     --project "$DOPPLER_PROJECT" --config "$DOPPLER_CONFIG" 2>&1) && [ -n "$URL" ]; then
+            echo "::add-mask::$URL"
+            echo "SLACK_WEBHOOK=$URL" >> "$GITHUB_ENV"
+          else
+            echo "::warning::SLACK_DEPLOY_WEBHOOK_URL missing or unreadable from Doppler — deploy notifications will be skipped. doppler said: $URL"
+          fi
+
+      - name: Resolve gRPC benchmark rollout
+        id: grpc
+        if: steps.gate.outputs.run == 'true'
+        env:
+          EVENT: ${{ github.event_name }}
+          INPUT_REF: ${{ inputs.ref || '' }}
+          ACTOR: ${{ github.actor }}
+          COMMIT_URL: ${{ github.server_url }}/${{ github.repository }}/commit
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          GRAFANA_URL: ${{ vars.GRAFANA_API_URL }}
+        run: |
+          set -euo pipefail
+          REF="$(git rev-parse --verify "${INPUT_REF:-$GITHUB_SHA}^{commit}")"
+          if [ "$EVENT" = workflow_dispatch ]; then
+            WHY="manual dispatch"
+          else
+            WHY="gRPC benchmark changes in ${GITHUB_SHA:0:7}"
+          fi
+          case "$PROVIDER" in all) METAL_HOSTS="latitude:tsw" ;; *) METAL_HOSTS="$PROVIDER" ;; esac
+          echo "gRPC benchmark rollout: ${REF:0:7} to $METAL_HOSTS ($WHY)"
+
+          DEFAULTS=rpc-monitor/deploy/ansible/roles/grpc_bench/defaults/main.yml
+          PROVIDERS=$(git show "$REF:$DEFAULTS" | sed -n '/^grpc_bench_providers:/,/^$/s/^  - name: //p' | paste -sd, - | sed 's/,/, /g')
+          SUBJECT=$(git log -1 --format=%s "$REF" | cut -c1-140)
+          FIELDS=$(jq -n \
+            --arg ref "$REF" --arg subject "$SUBJECT" --arg commit_url "$COMMIT_URL" \
+            --arg hosts "${METAL_HOSTS/:/, }" --arg providers "$PROVIDERS" --arg why "$WHY" \
+            --arg actor "$ACTOR" --arg run_url "$RUN_URL" --arg run_id "${{ github.run_id }}" \
+            --arg grafana "$GRAFANA_URL" \
+            '[
+              {type:"mrkdwn",text:("*Benchmark:*\n<"+$commit_url+"/"+$ref+"|`"+$ref[0:7]+"`> — "+$subject)},
+              {type:"mrkdwn",text:("*Hosts:*\n`"+$hosts+"`")},
+              {type:"mrkdwn",text:("*Providers:*\n"+$providers)},
+              {type:"mrkdwn",text:("*Why:*\n"+$why)},
+              {type:"mrkdwn",text:("*Triggered by:*\n"+$actor)},
+              {type:"mrkdwn",text:("*Run:*\n<"+$run_url+"|workflow #"+$run_id+">")}
+            ] + (if $grafana == "" then [] else
+              [{type:"mrkdwn",text:("*Dashboards:*\n<"+$grafana+"/d/solana-streaming-overview|Overview> · <"+$grafana+"/d/solana-streaming-head-to-head|Head to Head> · <"+$grafana+"/d/solana-streaming-benchmark|All Providers>")}] end)')
+          {
+            echo "ref=$REF"
+            echo "metal_hosts=$METAL_HOSTS"
+            echo 'fields<<JQ_FIELDS_EOF'
+            echo "$FIELDS"
+            echo 'JQ_FIELDS_EOF'
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Notify Slack — gRPC benchmark deploy started
+        if: steps.gate.outputs.run == 'true' && env.SLACK_WEBHOOK != ''
+        env:
+          FIELDS: ${{ steps.grpc.outputs.fields }}
+          REF: ${{ steps.grpc.outputs.ref }}
+        run: |
+          jq -n --arg marker "[STARTED] Deploy gRPC Benchmark" --arg ref "${REF:0:7}" --arg color "#36a64f" \
+            --argjson fields "$FIELDS" \
+            '{text: ("*"+$marker+"* — `"+$ref+"`"),
+              attachments: [{color: $color, blocks: [
+                {type:"section", text:{type:"mrkdwn", text:("*"+$marker+"*")}},
+                {type:"section", fields:$fields}]}]}' \
+          | curl -sS --fail-with-body -X POST -H 'Content-Type: application/json' --data @- "$SLACK_WEBHOOK"
+
+      - name: Deploy gRPC benchmark (metal)
+        id: grpc_deploy
+        if: steps.gate.outputs.run == 'true'
+        env:
+          DOPPLER_TOKEN: ${{ secrets.DOPPLER_TOKEN }}
+          GRPC_BENCH_REF: ${{ steps.grpc.outputs.ref }}
+          METAL_HOSTS: ${{ steps.grpc.outputs.metal_hosts }}
+        run: |
+          set -euo pipefail
+          doppler run --project "$DOPPLER_PROJECT" --config "$DOPPLER_CONFIG" -- \
+            env PLAYBOOK=grpc-bench.yml LIMIT="$METAL_HOSTS" GRPC_BENCH_REF="$GRPC_BENCH_REF" \
+            ./rpc-monitor/deploy/ansible/deploy.sh
+
+      - name: Notify Slack — gRPC benchmark deploy finished
+        if: ${{ !cancelled() && steps.grpc.outcome == 'success' && env.SLACK_WEBHOOK != '' }}
+        env:
+          FIELDS: ${{ steps.grpc.outputs.fields }}
+          REF: ${{ steps.grpc.outputs.ref }}
+          OUTCOME: ${{ steps.grpc_deploy.outcome }}
+        run: |
+          if [ "$OUTCOME" = success ]; then
+            MARKER="[SUCCESS] Deploy gRPC Benchmark"; COLOR="#36a64f"
+          else
+            MARKER="[FAILED] Deploy gRPC Benchmark"; COLOR="#ff0000"
+          fi
+          jq -n --arg marker "$MARKER" --arg ref "${REF:0:7}" --arg color "$COLOR" \
+            --argjson fields "$FIELDS" \
+            '{text: ("*"+$marker+"* — `"+$ref+"`"),
+              attachments: [{color: $color, blocks: [
+                {type:"section", text:{type:"mrkdwn", text:("*"+$marker+"*")}},
+                {type:"section", fields:$fields}]}]}' \
+          | curl -sS --fail-with-body -X POST -H 'Content-Type: application/json' --data @- "$SLACK_WEBHOOK"

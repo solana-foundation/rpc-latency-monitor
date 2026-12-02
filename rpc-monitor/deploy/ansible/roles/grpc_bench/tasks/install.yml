@@ -27,12 +27,17 @@
 - name: Download benchmark source tarball at the pinned ref
   ansible.builtin.get_url:
     url: "{{ grpc_bench_tarball_url }}"
-    dest: "/tmp/grpc-latency-monitor-{{ grpc_bench_ref }}.tar.gz"
+    dest: "/tmp/grpc-bench-{{ grpc_bench_ref }}.tar.gz"
     mode: "0644"
   register: grpc_bench_tarball
   retries: 5
   delay: 10
   until: grpc_bench_tarball is succeeded
+
+- name: Remove the pre-monorepo benchmark source dir
+  ansible.builtin.file:
+    path: "{{ grpc_bench_legacy_src_dir }}"
+    state: absent
 
 - name: Ensure benchmark source dir exists
   ansible.builtin.file:
@@ -47,14 +52,14 @@
 
 - name: Unpack benchmark source
   ansible.builtin.unarchive:
-    src: "/tmp/grpc-latency-monitor-{{ grpc_bench_ref }}.tar.gz"
+    src: "/tmp/grpc-bench-{{ grpc_bench_ref }}.tar.gz"
     dest: "{{ grpc_bench_src_dir }}"
     remote_src: true
     extra_opts: ["--strip-components=1"]
 
 - name: Build benchmark (release, locked)
   ansible.builtin.shell: |
-    source ~/.cargo/env && cargo build --release --locked
+    source ~/.cargo/env && cargo build --release --locked -p solana-streaming-benchmark
   args:
     chdir: "{{ grpc_bench_src_dir }}"
     executable: /bin/bash
@@ -170,7 +175,7 @@
           - benchmark_goose_db_version
           - up
       args:
-        chdir: "{{ grpc_bench_src_dir }}"
+        chdir: "{{ grpc_bench_src_dir }}/grpc-monitor"
       environment:
         GOOSE_DRIVER: clickhouse
         GOOSE_MIGRATION_DIR: sql/migrations
