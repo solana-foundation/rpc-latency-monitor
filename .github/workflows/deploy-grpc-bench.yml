@@ -1,0 +1,160 @@
+name: Deploy gRPC Benchmark
+
+# The Yellowstone gRPC benchmark (grpc-bench/) rolls out to the metal hosts on
+# its own: on every push to main that touches it or its deploy files, or by
+# hand. It shares the `deploy` concurrency group with deploy.yml so it never
+# runs ansible against the hosts at the same time as an rpc-monitor rollout.
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'grpc-bench/**'
+      - '!grpc-bench/**/*.md'
+      - '!grpc-bench/docs/**'
+      # Workspace manifest and lock decide the benchmark's dependencies too.
+      - 'Cargo.toml'
+      - 'Cargo.lock'
+      - 'rpc-monitor/deploy/ansible/roles/grpc_bench/**'
+      - 'rpc-monitor/deploy/ansible/grpc-bench.yml'
+      - 'rpc-monitor/deploy/ansible/group_vars/**'
+      - 'rpc-monitor/deploy/ansible/deploy.sh'
+      - '.github/workflows/deploy-grpc-bench.yml'
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: "Commit sha to deploy, on main (blank = this run's commit)"
+        required: false
+        default: ""
+      provider:
+        description: "Which metal provider(s) to deploy to"
+        type: choice
+        options: [all, latitude, tsw]
+        default: all
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: Deploy gRPC benchmark (${{ inputs.provider || 'all' }})
+    runs-on: [self-hosted, rpc-latency]
+    environment: prod
+    env:
+      DOPPLER_PROJECT: rpc-latency-monitor
+      DOPPLER_CONFIG: prd
+      PROVIDER: ${{ inputs.provider || 'all' }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+
+      - uses: dopplerhq/cli-action@014df23b1329b615816a38eb5f473bb9000700b1 # v3
+
+      - name: Fetch Slack webhook from Doppler
+        env:
+          DOPPLER_TOKEN: ${{ secrets.DOPPLER_TOKEN }}
+        run: |
+          set -euo pipefail
+          if URL=$(doppler secrets get SLACK_DEPLOY_WEBHOOK_URL --plain \
+                     --project "$DOPPLER_PROJECT" --config "$DOPPLER_CONFIG" 2>&1) && [ -n "$URL" ]; then
+            echo "::add-mask::$URL"
+            echo "SLACK_WEBHOOK=$URL" >> "$GITHUB_ENV"
+          else
+            echo "::warning::SLACK_DEPLOY_WEBHOOK_URL missing or unreadable from Doppler — deploy notifications will be skipped. doppler said: $URL"
+          fi
+
+      - name: Resolve gRPC benchmark rollout
+        id: grpc
+        env:
+          EVENT: ${{ github.event_name }}
+          INPUT_REF: ${{ inputs.ref || '' }}
+          ACTOR: ${{ github.actor }}
+          COMMIT_URL: ${{ github.server_url }}/${{ github.repository }}/commit
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          GRAFANA_URL: ${{ vars.GRAFANA_API_URL }}
+        run: |
+          set -euo pipefail
+          REF="$(git rev-parse --verify "${INPUT_REF:-$GITHUB_SHA}^{commit}")"
+          if [ "$EVENT" = workflow_dispatch ]; then
+            WHY="manual dispatch"
+          else
+            WHY="gRPC benchmark changes in ${GITHUB_SHA:0:7}"
+          fi
+          case "$PROVIDER" in all) METAL_HOSTS="latitude:tsw" ;; *) METAL_HOSTS="$PROVIDER" ;; esac
+          echo "gRPC benchmark rollout: ${REF:0:7} to $METAL_HOSTS ($WHY)"
+
+          DEFAULTS=rpc-monitor/deploy/ansible/roles/grpc_bench/defaults/main.yml
+          PROVIDERS=$(git show "$REF:$DEFAULTS" | sed -n '/^grpc_bench_providers:/,/^$/s/^  - name: //p' | paste -sd, - | sed 's/,/, /g')
+          SUBJECT=$(git log -1 --format=%s "$REF" | cut -c1-140)
+          FIELDS=$(jq -n \
+            --arg ref "$REF" --arg subject "$SUBJECT" --arg commit_url "$COMMIT_URL" \
+            --arg hosts "${METAL_HOSTS/:/, }" --arg providers "$PROVIDERS" --arg why "$WHY" \
+            --arg actor "$ACTOR" --arg run_url "$RUN_URL" --arg run_id "${{ github.run_id }}" \
+            --arg grafana "$GRAFANA_URL" \
+            '[
+              {type:"mrkdwn",text:("*Benchmark:*\n<"+$commit_url+"/"+$ref+"|`"+$ref[0:7]+"`> — "+$subject)},
+              {type:"mrkdwn",text:("*Hosts:*\n`"+$hosts+"`")},
+              {type:"mrkdwn",text:("*Providers:*\n"+$providers)},
+              {type:"mrkdwn",text:("*Why:*\n"+$why)},
+              {type:"mrkdwn",text:("*Triggered by:*\n"+$actor)},
+              {type:"mrkdwn",text:("*Run:*\n<"+$run_url+"|workflow #"+$run_id+">")}
+            ] + (if $grafana == "" then [] else
+              [{type:"mrkdwn",text:("*Dashboards:*\n<"+$grafana+"/d/solana-streaming-overview|Overview> · <"+$grafana+"/d/solana-streaming-head-to-head|Head to Head> · <"+$grafana+"/d/solana-streaming-benchmark|All Providers>")}] end)')
+          {
+            echo "ref=$REF"
+            echo "metal_hosts=$METAL_HOSTS"
+            echo 'fields<<JQ_FIELDS_EOF'
+            echo "$FIELDS"
+            echo 'JQ_FIELDS_EOF'
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Notify Slack — gRPC benchmark deploy started
+        if: env.SLACK_WEBHOOK != ''
+        env:
+          FIELDS: ${{ steps.grpc.outputs.fields }}
+          REF: ${{ steps.grpc.outputs.ref }}
+        run: |
+          jq -n --arg marker "[STARTED] Deploy gRPC Benchmark" --arg ref "${REF:0:7}" --arg color "#36a64f" \
+            --argjson fields "$FIELDS" \
+            '{text: ("*"+$marker+"* — `"+$ref+"`"),
+              attachments: [{color: $color, blocks: [
+                {type:"section", text:{type:"mrkdwn", text:("*"+$marker+"*")}},
+                {type:"section", fields:$fields}]}]}' \
+          | curl -sS --fail-with-body -X POST -H 'Content-Type: application/json' --data @- "$SLACK_WEBHOOK"
+
+      - name: Deploy gRPC benchmark (metal)
+        id: grpc_deploy
+        env:
+          DOPPLER_TOKEN: ${{ secrets.DOPPLER_TOKEN }}
+          GRPC_BENCH_REF: ${{ steps.grpc.outputs.ref }}
+          METAL_HOSTS: ${{ steps.grpc.outputs.metal_hosts }}
+        run: |
+          set -euo pipefail
+          doppler run --project "$DOPPLER_PROJECT" --config "$DOPPLER_CONFIG" -- \
+            env PLAYBOOK=grpc-bench.yml LIMIT="$METAL_HOSTS" GRPC_BENCH_REF="$GRPC_BENCH_REF" \
+            ./rpc-monitor/deploy/ansible/deploy.sh
+
+      - name: Notify Slack — gRPC benchmark deploy finished
+        if: ${{ !cancelled() && steps.grpc.outcome == 'success' && env.SLACK_WEBHOOK != '' }}
+        env:
+          FIELDS: ${{ steps.grpc.outputs.fields }}
+          REF: ${{ steps.grpc.outputs.ref }}
+          OUTCOME: ${{ steps.grpc_deploy.outcome }}
+        run: |
+          if [ "$OUTCOME" = success ]; then
+            MARKER="[SUCCESS] Deploy gRPC Benchmark"; COLOR="#36a64f"
+          else
+            MARKER="[FAILED] Deploy gRPC Benchmark"; COLOR="#ff0000"
+          fi
+          jq -n --arg marker "$MARKER" --arg ref "${REF:0:7}" --arg color "$COLOR" \
+            --argjson fields "$FIELDS" \
+            '{text: ("*"+$marker+"* — `"+$ref+"`"),
+              attachments: [{color: $color, blocks: [
+                {type:"section", text:{type:"mrkdwn", text:("*"+$marker+"*")}},
+                {type:"section", fields:$fields}]}]}' \
+          | curl -sS --fail-with-body -X POST -H 'Content-Type: application/json' --data @- "$SLACK_WEBHOOK"

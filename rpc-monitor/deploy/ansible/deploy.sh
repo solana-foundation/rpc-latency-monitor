@@ -4,7 +4,8 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 # PLAYBOOK=monitor.yml (rpc-monitor, needs IMAGE_SHA) or grpc-bench.yml (the
-# gRPC benchmark, optional GRPC_BENCH_REF, then publishes its dashboards).
+# gRPC benchmark from grpc-bench/ at GRPC_BENCH_REF, default this checkout's
+# HEAD, then publishes its dashboards from that same commit).
 PLAYBOOK="${PLAYBOOK:-monitor.yml}"
 IMAGE_SHA="${IMAGE_SHA:-}"
 LIMIT="${LIMIT:-}"
@@ -15,7 +16,12 @@ case "$PLAYBOOK" in
     : "${IMAGE_SHA:?set IMAGE_SHA to an immutable build sha}"
     echo "deploying ref: $IMAGE_SHA"
     ;;
-  grpc-bench.yml) ;;
+  grpc-bench.yml)
+    # The role wants a full sha that is on the foundation's main; resolving
+    # here also accepts short shas and fails early on unknown ones.
+    GRPC_BENCH_REF="$(git -C "$SCRIPT_DIR" rev-parse --verify "${GRPC_BENCH_REF:-HEAD}^{commit}")"
+    echo "deploying grpc-bench ref: $GRPC_BENCH_REF"
+    ;;
   *) echo "unknown PLAYBOOK: $PLAYBOOK (monitor.yml|grpc-bench.yml)" >&2; exit 1 ;;
 esac
 : "${MONITOR_DOPPLER_TOKEN:?VM Doppler service token, set via Doppler}"
@@ -51,7 +57,6 @@ chmod 600 "$VARS_FILE"
 trap 'rm -f "$VARS_FILE"' EXIT
 printf 'monitor_ref: "%s"\ndoppler_token: "%s"\n' "$IMAGE_SHA" "$MONITOR_DOPPLER_TOKEN" >"$VARS_FILE"
 if [ -n "$GRPC_BENCH_REF" ]; then
-  echo "grpc bench ref override: $GRPC_BENCH_REF"
   printf 'grpc_bench_ref: "%s"\n' "$GRPC_BENCH_REF" >>"$VARS_FILE"
 fi
 
@@ -68,10 +73,7 @@ ansible-playbook "$PLAYBOOK" \
 # boards are separate), and query the `benchmark-clickhouse` datasource
 # (geyser FRA ClickHouse, database benchmark).
 BENCH_FOLDER_UID="${GRPC_BENCH_GRAFANA_FOLDER_UID:-grpc-latency}"
-BENCH_REF="${GRPC_BENCH_REF:-$(sed -n 's/^grpc_bench_ref: "\([0-9a-f]*\)"$/\1/p' roles/grpc_bench/defaults/main.yml)}"
-if [ -z "$BENCH_REF" ]; then
-  echo "note: no grpc_bench_ref pinned — benchmark dashboards not published"
-elif [ -z "${GRAFANA_API_URL:-}" ] || [ -z "${GRAFANA_API_TOKEN:-}" ]; then
+if [ -z "${GRAFANA_API_URL:-}" ] || [ -z "${GRAFANA_API_TOKEN:-}" ]; then
   echo "warn: GRAFANA_API_URL/GRAFANA_API_TOKEN unset — benchmark dashboards not published"
 else
   # Idempotent: 409/412 just means the folder already exists.
@@ -80,13 +82,12 @@ else
     -d "{\"uid\":\"${BENCH_FOLDER_UID}\",\"title\":\"${BENCH_FOLDER_UID}\"}")"
   case "$code" in 200|409|412) ;; *) echo "error: creating Grafana folder ${BENCH_FOLDER_UID} returned HTTP $code" >&2; exit 1 ;; esac
   for name in solana-streaming-benchmark solana-streaming-head-to-head solana-streaming-overview; do
-    src="https://raw.githubusercontent.com/solana-foundation/grpc-latency-monitor/${BENCH_REF}/grafana/${name}.json"
-    curl -sS --fail-with-body "$src" \
+    git show "${GRPC_BENCH_REF}:grpc-bench/grafana/${name}.json" \
       | jq --arg folder "$BENCH_FOLDER_UID" \
         '{dashboard: (. + {id: null}), folderUid: $folder, overwrite: true}' \
       | curl -sS --fail-with-body -X POST "$GRAFANA_API_URL/api/dashboards/db" \
         -H "Authorization: Bearer $GRAFANA_API_TOKEN" -H "Content-Type: application/json" \
         --data-binary @- >/dev/null
-    echo "published dashboard ${name} @ ${BENCH_REF:0:7} -> folder ${BENCH_FOLDER_UID}"
+    echo "published dashboard ${name} @ ${GRPC_BENCH_REF:0:7} -> folder ${BENCH_FOLDER_UID}"
   done
 fi
