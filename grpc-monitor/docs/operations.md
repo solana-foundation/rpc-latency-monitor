@@ -83,6 +83,10 @@ Startup checks, using the Rust row structs, that the written columns exist and a
 
 Allow at least 60 seconds for matchers to drain, the writer's remaining insert timeouts, and 150 seconds for final rollups when setting termination grace. A matcher timeout or failed writer produces an unsuccessful exit; only a clean ingestion shutdown publishes the final open minute. Alert on unmatched expected-row counts or a positive `incomplete` count in `benchmark_dirty_minutes`: affected minutes stay unknown after restart and require investigation, not blind insert retries.
 
+### Rollback (Solana Foundation fleet)
+
+The Solana Foundation hosts build the benchmark from this repository ([Deployment](../../rpc-monitor/README.md#deployment)), so roll back by running the `Deploy gRPC Benchmark` workflow with an earlier `main` commit as `ref`. The earliest deployable commit is the one that moved the benchmark here, whose code matches `grpc-latency-monitor@1d7f30b`: older `grpc-latency-monitor` commits can no longer be pinned, and undoing the move itself means a revert PR. Rolling back code does not roll back ClickHouse schema, since migrations are forward-only.
+
 ## Tuning and connection behavior
 
 Stream readers run on their own Tokio runtime, separate from matching, the ClickHouse writer and summaries, so that work never delays a timestamp.
