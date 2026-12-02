@@ -292,12 +292,20 @@ The bare-metal hosts also run the Yellowstone gRPC streaming benchmark from
 successful transactions only (`grpc_bench_filters.transactions_failed: false`), and writes
 to the `benchmark` database on the geyser FRA ClickHouse (`clickhouse.tradeonsolana.com`,
 user `benchmark_writer`). Grafana reads it through the `benchmark-clickhouse` datasource (same host, `grafana_readonly`, default database `benchmark`).
+The `GRPC_BENCH_CH_*` credentials in Doppler `prd` are the ones the hosts use, yet connecting
+with them from outside the hosts fails with `AUTHENTICATION_FAILED`: ClickHouse reports a source
+address the user isn't allowed from the same way as a wrong password, so this doesn't mean the
+secret is stale. To inspect the data from elsewhere, query through the
+datasource instead, e.g. Grafana's `/api/ds/query` with datasource uid `benchmark-clickhouse`.
 It rolls out separately from rpc-monitor (`deploy/ansible/grpc-bench.yml`, the
 `Deploy gRPC Benchmark` workflow, concurrency group and Slack messages): on every push to main that touches
 `grpc-monitor/` (docs aside), the workspace manifest or its deploy files, and on manual dispatch
-(optional commit and metal provider). A push that only changes the shared `Cargo.lock` or
-`group_vars/all.yml` deploys it only when that changes the benchmark's locked dependencies or the
-shared values its role reads, so routine rpc-monitor dependency bumps don't restart it. Each rollout runs the benchmark's Goose migrations
+(optional commit and metal provider). Pushes are compared with the commit the last rollout
+deployed (not the push's parent, so a run that replaced a queued one still sees its changes); when
+only the shared `Cargo.lock` or `group_vars/all.yml` changed since then, it deploys only if that
+changes the benchmark's locked dependencies or the shared values its role reads, so routine
+rpc-monitor dependency bumps don't restart it. On each host the benchmark and rpc-monitor builds
+share a lock (`~/.cargo-build.lock`), so concurrent rollouts never compile both at once. Each rollout runs the benchmark's Goose migrations
 once before any subscriber starts, then publishes its three dashboards from the same commit to
 their own `grpc-latency` folder on solanafoundation.grafana.net (only that stack; override with
 `GRPC_BENCH_GRAFANA_FOLDER_UID`).

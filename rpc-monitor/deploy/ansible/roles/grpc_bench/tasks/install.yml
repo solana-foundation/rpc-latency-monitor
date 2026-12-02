@@ -57,9 +57,12 @@
     remote_src: true
     extra_opts: ["--strip-components=1"]
 
+# Same lock as the monitor role's build: the two roll out independently, and a
+# host should never compile both at once while its monitors are measuring.
 - name: Build benchmark (release, locked)
   ansible.builtin.shell: |
-    source ~/.cargo/env && cargo build --release --locked -p solana-streaming-benchmark
+    source ~/.cargo/env && flock {{ ansible_user_dir }}/.cargo-build.lock \
+      cargo build --release --locked -p solana-streaming-benchmark
   args:
     chdir: "{{ grpc_bench_src_dir }}"
     executable: /bin/bash

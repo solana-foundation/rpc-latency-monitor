@@ -122,9 +122,14 @@
     remote_src: true
     extra_opts: ["--strip-components=1"]
 
+# Metal hosts also build the gRPC benchmark (roles/grpc_bench), which rolls out
+# from its own workflow and can run at the same time. Both builds take the same
+# lock so a host never compiles two release builds at once next to the
+# monitors it is measuring with.
 - name: Build monitor (release, locked)
   ansible.builtin.shell: |
-    source ~/.cargo/env && cargo build --release --locked -p rpc-latency-monitor
+    source ~/.cargo/env && flock {{ ansible_user_dir }}/.cargo-build.lock \
+      cargo build --release --locked -p rpc-latency-monitor
   args:
     chdir: "{{ monitor_src_dir }}"
     executable: /bin/bash
