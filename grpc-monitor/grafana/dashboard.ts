@@ -3,7 +3,8 @@ import { DashboardLinkBuilder, DashboardLinkType } from '@grafana/grafana-founda
 import { providersDashboard } from './providers.js';
 import { headToHeadDashboard } from './head-to-head.js';
 import { overviewDashboard } from './overview.js';
-import { dashboardFiles } from './files.js';
+import { alertGroup } from './alerts.js';
+import { alertsFile, dashboardFiles } from './files.js';
 import { addSubscriptionPanels, collapseInstructions } from './shared.js';
 
 // The overview stays minimal: no instructions or configuration table.
@@ -28,3 +29,7 @@ for (const [index, builder] of builders.entries()) {
   writeFileSync(output, json + '\n');
   console.log(`Generated ${output.pathname}`);
 }
+
+const alerts = new URL(alertsFile, import.meta.url);
+writeFileSync(alerts, JSON.stringify(alertGroup, null, 2) + '\n');
+console.log(`Generated ${alerts.pathname}`);

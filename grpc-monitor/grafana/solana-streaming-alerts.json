@@ -1,0 +1,250 @@
+{
+  "title": "grpc-streaming-benchmark",
+  "interval": 60,
+  "rules": [
+    {
+      "uid": "grpc-bench-box-dark",
+      "title": "gRPC benchmark box dark (stopped writing to ClickHouse)",
+      "condition": "C",
+      "for": "5m",
+      "noDataState": "Alerting",
+      "execErrState": "Error",
+      "labels": {
+        "severity": "warning",
+        "service": "grpc-streaming-benchmark"
+      },
+      "annotations": {
+        "summary": "gRPC benchmark box {{ $labels.region }} ({{ $labels.cloud_provider }}) stopped writing",
+        "description": "{{ $labels.region }} ({{ $labels.cloud_provider }}) wrote benchmark data in the last 7 days but nothing for {{ printf \"%.0f\" $values.A.Value }} minutes: no minute marker, connection event or health row. Its coverage is unknown for the whole gap. Without labels, the query returned no boxes at all: the whole fleet is silent or the datasource is broken.",
+        "runbook_url": "https://www.notion.so/42bd36dad52d8139a89dc89194e3fe1f"
+      },
+      "data": [
+        {
+          "refId": "A",
+          "relativeTimeRange": {
+            "from": 600,
+            "to": 0
+          },
+          "datasourceUid": "benchmark-clickhouse",
+          "model": {
+            "refId": "A",
+            "datasource": {
+              "type": "grafana-clickhouse-datasource",
+              "uid": "benchmark-clickhouse"
+            },
+            "queryType": "sql",
+            "editorType": "sql",
+            "rawSql": "SELECT region, cloud_provider, dateDiff('second', seen, now()) / 60 AS silent_minutes\nFROM (SELECT region, cloud_provider, max(seen) AS seen FROM (\n  SELECT region, cloud_provider, toDateTime(max(bucket), 'UTC') AS seen FROM benchmark_dirty_minutes\n  WHERE bucket > now() - INTERVAL 7 DAY GROUP BY region, cloud_provider\n  UNION ALL\n  SELECT region, cloud_provider, toDateTime(max(event_utc), 'UTC') AS seen FROM benchmark_connection_events\n  WHERE event_utc > now() - INTERVAL 1 HOUR GROUP BY region, cloud_provider\n  UNION ALL\n  SELECT region, cloud_provider, toDateTime(max(interval_start), 'UTC') AS seen FROM benchmark_measurement_health\n  WHERE interval_start > now() - INTERVAL 1 HOUR GROUP BY region, cloud_provider)\n GROUP BY region, cloud_provider)\nORDER BY region, cloud_provider",
+            "format": 1
+          }
+        },
+        {
+          "refId": "C",
+          "datasourceUid": "__expr__",
+          "model": {
+            "refId": "C",
+            "type": "threshold",
+            "datasource": {
+              "type": "__expr__",
+              "uid": "__expr__"
+            },
+            "expression": "A",
+            "conditions": [
+              {
+                "evaluator": {
+                  "type": "gt",
+                  "params": [
+                    10
+                  ]
+                }
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "uid": "grpc-bench-provider-dark",
+      "title": "gRPC provider dark (disconnected, no healthy coverage)",
+      "condition": "C",
+      "for": "5m",
+      "noDataState": "OK",
+      "execErrState": "OK",
+      "labels": {
+        "severity": "warning",
+        "service": "grpc-streaming-benchmark"
+      },
+      "annotations": {
+        "summary": "{{ $labels.provider }} gRPC streams are down from {{ $labels.region }} ({{ $labels.cloud_provider }})",
+        "description": "At least one {{ $labels.provider }} stream on {{ $labels.region }} ({{ $labels.cloud_provider }}) has had no certified-healthy interval for {{ printf \"%.0f\" $values.A.Value }} minutes, and its latest connection event is a disconnect or failed reconnect on the provider's side. The same provider firing in many regions is a provider-wide outage or a bad credential.",
+        "runbook_url": "https://www.notion.so/42bd36dad52d8190b1c4ee5813ba6c07"
+      },
+      "data": [
+        {
+          "refId": "A",
+          "relativeTimeRange": {
+            "from": 600,
+            "to": 0
+          },
+          "datasourceUid": "benchmark-clickhouse",
+          "model": {
+            "refId": "A",
+            "datasource": {
+              "type": "grafana-clickhouse-datasource",
+              "uid": "benchmark-clickhouse"
+            },
+            "queryType": "sql",
+            "editorType": "sql",
+            "rawSql": "WITH observed AS (\n  SELECT region, cloud_provider, subscription_id, ifNull(provider, '') AS stream_provider, data_type, commitment,\n         ifNull(interval_end, interval_start) AS at, 1 AS healthy, 0 AS event, 0 AS down\n  FROM benchmark_measurement_health\n  WHERE status = 'healthy' AND interval_start > now() - INTERVAL 24 HOUR\n  UNION ALL\n  SELECT region, cloud_provider, subscription_id, provider AS stream_provider, data_type, commitment,\n         event_utc AS at, 0 AS healthy, 1 AS event, NOT connected AND reason NOT IN ('arrival queue full', 'control queue full') AS down\n  FROM benchmark_connection_events\n  WHERE event_utc > now() - INTERVAL 24 HOUR),\n streams AS (\n  SELECT region, cloud_provider, subscription_id, stream_provider, data_type, commitment,\n         max(at) AS last_at,\n         greatest(maxIf(at, healthy = 1), min(at)) AS covered_at,\n         argMaxIf(down, at, event = 1) AS provider_down\n  FROM observed WHERE stream_provider != ''\n  GROUP BY region, cloud_provider, subscription_id, stream_provider, data_type, commitment)\nSELECT region, cloud_provider, stream_provider AS provider,\n       maxIf(dateDiff('second', covered_at, now()), provider_down = 1) / 60 AS stale_minutes\nFROM streams\nWHERE (region, cloud_provider, data_type, commitment, subscription_id) IN (\n   SELECT region, cloud_provider, data_type, commitment, argMax(subscription_id, last_at) FROM streams\n   GROUP BY region, cloud_provider, data_type, commitment)\n  AND (region, cloud_provider) IN (\n   SELECT region, cloud_provider FROM (SELECT region, cloud_provider, max(seen) AS seen FROM (\n  SELECT region, cloud_provider, toDateTime(max(bucket), 'UTC') AS seen FROM benchmark_dirty_minutes\n  WHERE bucket > now() - INTERVAL 7 DAY GROUP BY region, cloud_provider\n  UNION ALL\n  SELECT region, cloud_provider, toDateTime(max(event_utc), 'UTC') AS seen FROM benchmark_connection_events\n  WHERE event_utc > now() - INTERVAL 1 HOUR GROUP BY region, cloud_provider\n  UNION ALL\n  SELECT region, cloud_provider, toDateTime(max(interval_start), 'UTC') AS seen FROM benchmark_measurement_health\n  WHERE interval_start > now() - INTERVAL 1 HOUR GROUP BY region, cloud_provider)\n GROUP BY region, cloud_provider) WHERE seen > now() - INTERVAL 10 MINUTE)\nGROUP BY region, cloud_provider, provider\nORDER BY region, cloud_provider, provider",
+            "format": 1
+          }
+        },
+        {
+          "refId": "C",
+          "datasourceUid": "__expr__",
+          "model": {
+            "refId": "C",
+            "type": "threshold",
+            "datasource": {
+              "type": "__expr__",
+              "uid": "__expr__"
+            },
+            "expression": "A",
+            "conditions": [
+              {
+                "evaluator": {
+                  "type": "gt",
+                  "params": [
+                    10
+                  ]
+                }
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "uid": "grpc-bench-coverage-unknown",
+      "title": "gRPC benchmark coverage unknown (connected, not certified healthy)",
+      "condition": "C",
+      "for": "5m",
+      "noDataState": "OK",
+      "execErrState": "OK",
+      "labels": {
+        "severity": "warning",
+        "service": "grpc-streaming-benchmark"
+      },
+      "annotations": {
+        "summary": "{{ $labels.provider }} coverage is unknown on {{ $labels.region }} ({{ $labels.cloud_provider }})",
+        "description": "At least one {{ $labels.provider }} stream on {{ $labels.region }} ({{ $labels.cloud_provider }}) has had no certified-healthy interval for {{ printf \"%.0f\" $values.A.Value }} minutes although the provider did not drop it. Those windows count in no published number. Every provider on a box points at the box (reference RPC, backlog, storage); one provider points at that provider's stream.",
+        "runbook_url": "https://www.notion.so/42bd36dad52d81cf9432d0c0e0cd28cf"
+      },
+      "data": [
+        {
+          "refId": "A",
+          "relativeTimeRange": {
+            "from": 600,
+            "to": 0
+          },
+          "datasourceUid": "benchmark-clickhouse",
+          "model": {
+            "refId": "A",
+            "datasource": {
+              "type": "grafana-clickhouse-datasource",
+              "uid": "benchmark-clickhouse"
+            },
+            "queryType": "sql",
+            "editorType": "sql",
+            "rawSql": "WITH observed AS (\n  SELECT region, cloud_provider, subscription_id, ifNull(provider, '') AS stream_provider, data_type, commitment,\n         ifNull(interval_end, interval_start) AS at, 1 AS healthy, 0 AS event, 0 AS down\n  FROM benchmark_measurement_health\n  WHERE status = 'healthy' AND interval_start > now() - INTERVAL 24 HOUR\n  UNION ALL\n  SELECT region, cloud_provider, subscription_id, provider AS stream_provider, data_type, commitment,\n         event_utc AS at, 0 AS healthy, 1 AS event, NOT connected AND reason NOT IN ('arrival queue full', 'control queue full') AS down\n  FROM benchmark_connection_events\n  WHERE event_utc > now() - INTERVAL 24 HOUR),\n streams AS (\n  SELECT region, cloud_provider, subscription_id, stream_provider, data_type, commitment,\n         max(at) AS last_at,\n         greatest(maxIf(at, healthy = 1), min(at)) AS covered_at,\n         argMaxIf(down, at, event = 1) AS provider_down\n  FROM observed WHERE stream_provider != ''\n  GROUP BY region, cloud_provider, subscription_id, stream_provider, data_type, commitment)\nSELECT region, cloud_provider, stream_provider AS provider,\n       maxIf(dateDiff('second', covered_at, now()), provider_down = 0) / 60 AS stale_minutes\nFROM streams\nWHERE (region, cloud_provider, data_type, commitment, subscription_id) IN (\n   SELECT region, cloud_provider, data_type, commitment, argMax(subscription_id, last_at) FROM streams\n   GROUP BY region, cloud_provider, data_type, commitment)\n  AND (region, cloud_provider) IN (\n   SELECT region, cloud_provider FROM (SELECT region, cloud_provider, max(seen) AS seen FROM (\n  SELECT region, cloud_provider, toDateTime(max(bucket), 'UTC') AS seen FROM benchmark_dirty_minutes\n  WHERE bucket > now() - INTERVAL 7 DAY GROUP BY region, cloud_provider\n  UNION ALL\n  SELECT region, cloud_provider, toDateTime(max(event_utc), 'UTC') AS seen FROM benchmark_connection_events\n  WHERE event_utc > now() - INTERVAL 1 HOUR GROUP BY region, cloud_provider\n  UNION ALL\n  SELECT region, cloud_provider, toDateTime(max(interval_start), 'UTC') AS seen FROM benchmark_measurement_health\n  WHERE interval_start > now() - INTERVAL 1 HOUR GROUP BY region, cloud_provider)\n GROUP BY region, cloud_provider) WHERE seen > now() - INTERVAL 10 MINUTE)\nGROUP BY region, cloud_provider, provider\nORDER BY region, cloud_provider, provider",
+            "format": 1
+          }
+        },
+        {
+          "refId": "C",
+          "datasourceUid": "__expr__",
+          "model": {
+            "refId": "C",
+            "type": "threshold",
+            "datasource": {
+              "type": "__expr__",
+              "uid": "__expr__"
+            },
+            "expression": "A",
+            "conditions": [
+              {
+                "evaluator": {
+                  "type": "gt",
+                  "params": [
+                    10
+                  ]
+                }
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "uid": "grpc-bench-incomplete-minutes",
+      "title": "gRPC benchmark minutes incomplete (benchmark_dirty_minutes)",
+      "condition": "C",
+      "for": "1m",
+      "noDataState": "OK",
+      "execErrState": "OK",
+      "labels": {
+        "severity": "warning",
+        "service": "grpc-streaming-benchmark"
+      },
+      "annotations": {
+        "summary": "gRPC benchmark lost data on {{ $labels.region }} ({{ $labels.cloud_provider }})",
+        "description": "{{ $labels.region }} ({{ $labels.cloud_provider }}) has {{ printf \"%.0f\" $values.A.Value }} incomplete minute(s) in the last hour: rows the writer announced never arrived, or the subscriber restarted with unacknowledged rows. Those minutes stay excluded from results; this alert resolves once they are older than that, without anything having been repaired.",
+        "runbook_url": "https://www.notion.so/42bd36dad52d81cb934ff3ceb143f016"
+      },
+      "data": [
+        {
+          "refId": "A",
+          "relativeTimeRange": {
+            "from": 600,
+            "to": 0
+          },
+          "datasourceUid": "benchmark-clickhouse",
+          "model": {
+            "refId": "A",
+            "datasource": {
+              "type": "grafana-clickhouse-datasource",
+              "uid": "benchmark-clickhouse"
+            },
+            "queryType": "sql",
+            "editorType": "sql",
+            "rawSql": "SELECT region, cloud_provider, toFloat64(countIf(bad)) AS incomplete_minutes\nFROM (\n  SELECT region, cloud_provider, bucket, sum(expected) > sum(revision) OR sum(incomplete) > 0 AS bad\n  FROM benchmark_dirty_minutes\n  WHERE bucket > now() - INTERVAL 1 HOUR AND bucket < now() - INTERVAL 5 MINUTE\n  GROUP BY region, cloud_provider, bucket)\nGROUP BY region, cloud_provider\nORDER BY region, cloud_provider",
+            "format": 1
+          }
+        },
+        {
+          "refId": "C",
+          "datasourceUid": "__expr__",
+          "model": {
+            "refId": "C",
+            "type": "threshold",
+            "datasource": {
+              "type": "__expr__",
+              "uid": "__expr__"
+            },
+            "expression": "A",
+            "conditions": [
+              {
+                "evaluator": {
+                  "type": "gt",
+                  "params": [
+                    0
+                  ]
+                }
+              }
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}

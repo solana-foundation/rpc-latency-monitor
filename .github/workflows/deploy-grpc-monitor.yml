@@ -24,6 +24,7 @@ on:
       - 'rpc-monitor/deploy/ansible/roles/grpc_bench/**'
       - 'rpc-monitor/deploy/ansible/grpc-bench.yml'
       - 'rpc-monitor/deploy/ansible/deploy.sh'
+      - 'rpc-monitor/deploy/ansible/grpc-bench-alerts.sh'
       - '.github/workflows/deploy-grpc-monitor.yml'
       - '.github/scripts/cargo-lock-closure.py'
       - '.github/scripts/grpc-monitor-last-rollout.sh'
@@ -92,7 +93,7 @@ jobs:
           CHANGED="$(git diff --name-only "$BASE" "$GITHUB_SHA")"
           DIRECT="$(printf '%s\n' "$CHANGED" \
             | grep -vxE 'Cargo\.lock|rpc-monitor/deploy/ansible/group_vars/all\.yml' \
-            | grep -E '^(grpc-monitor/|Cargo\.toml$|rpc-monitor/deploy/ansible/(roles/grpc_bench/|grpc-bench\.yml$|deploy\.sh$)|\.github/(workflows/deploy-grpc-monitor\.yml|scripts/(cargo-lock-closure\.py|grpc-monitor-last-rollout\.sh))$)' \
+            | grep -E '^(grpc-monitor/|Cargo\.toml$|rpc-monitor/deploy/ansible/(roles/grpc_bench/|grpc-bench\.yml$|deploy\.sh$|grpc-bench-alerts\.sh$)|\.github/(workflows/deploy-grpc-monitor\.yml|scripts/(cargo-lock-closure\.py|grpc-monitor-last-rollout\.sh))$)' \
             | grep -vE '^grpc-monitor/(.*\.md|docs/.*)$' || true)"
           [ -z "$DIRECT" ] || run true "benchmark files changed: $(echo $DIRECT | cut -c1-200)"
           closure() { git show "$1:Cargo.lock" > "$RUNNER_TEMP/lock" && python3 .github/scripts/cargo-lock-closure.py "$RUNNER_TEMP/lock" solana-streaming-benchmark; }
