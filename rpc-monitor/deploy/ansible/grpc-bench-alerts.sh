@@ -17,8 +17,9 @@ REPO_ROOT="$(git -C "$(dirname "${BASH_SOURCE[0]}")" rev-parse --show-toplevel)"
 REF="${1:-}"
 : "${GRAFANA_API_URL:?set via Doppler}"
 : "${GRAFANA_API_TOKEN:?set via Doppler}"
-# The route matches the folder's title, which deploy.sh sets to its uid.
-FOLDER_UID="${GRPC_BENCH_GRAFANA_FOLDER_UID:-grpc-latency}"
+# Always the folder alerts-route.json matches (deploy.sh creates it with its uid
+# as the title), so the rules cannot land somewhere the route does not reach.
+FOLDER_UID="grpc-latency"
 
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT

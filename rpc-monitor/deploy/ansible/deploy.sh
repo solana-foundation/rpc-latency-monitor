@@ -91,5 +91,5 @@ else
     echo "published dashboard ${name} @ ${GRPC_BENCH_REF:0:7} -> folder ${BENCH_FOLDER_UID}"
   done
   # The alert rules read the same tables, so they follow the same ref.
-  GRPC_BENCH_GRAFANA_FOLDER_UID="$BENCH_FOLDER_UID" "$SCRIPT_DIR/grpc-bench-alerts.sh" "$GRPC_BENCH_REF"
+  "$SCRIPT_DIR/grpc-bench-alerts.sh" "$GRPC_BENCH_REF"
 fi
