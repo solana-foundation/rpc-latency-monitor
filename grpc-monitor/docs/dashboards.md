@@ -103,7 +103,7 @@ For a local trial, `docker compose up` starts ClickHouse and a Grafana with the 
 |---|---|
 | `grpc-bench-box-dark` | A subscriber that wrote in the last 7 days has written nothing for 10 minutes. Also fires when the query fails or returns no subscribers. |
 | `grpc-bench-provider-unhealthy` | A provider's stream has had no certified-healthy interval for 10 minutes: the provider dropped it, or it is connected but not certified. `benchmark_connection_events` tells which. |
-| `grpc-bench-incomplete-minutes` | `benchmark_dirty_minutes` marks a minute of the last hour incomplete (`expected > revision` or `incomplete > 0`), five minutes after it closed. |
+| `grpc-bench-incomplete-minutes` | `benchmark_dirty_minutes` marks more than five minutes of the last hour incomplete (`expected > revision` or `incomplete > 0`), each counted five minutes after it closed. |
 
 The provider rule skips silent subscribers, so a dead subscriber raises one alert. It knows a provider by its healthy intervals of the last 24 hours: one that never certified is not reported, and one removed from the configuration is until its last interval ages out. The file is the request body of Grafana's provisioning API for a rule group; rules read the dashboards' data source and never the raw event table:
 

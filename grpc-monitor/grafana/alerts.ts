@@ -25,6 +25,9 @@ const INCOMPLETE_HOURS = 1;
 // A minute's intent marker is acknowledged before its rows are inserted, so
 // expected > revision is normal until the writer's last batch for it lands.
 const SETTLE_MINUTES = 5;
+// A failed insert restarts the subscriber and costs a minute or two; boxes far
+// from ClickHouse do that several times a day. Only a run of them alerts.
+const INCOMPLETE_LIMIT = 5;
 
 // The latest write of each box, to any table it owns. Minute markers span the
 // whole roster; the other two tables only matter when they are newer.
@@ -154,7 +157,7 @@ export const alertGroup = {
       uid: 'grpc-bench-incomplete-minutes',
       title: 'gRPC benchmark minutes incomplete (benchmark_dirty_minutes)',
       sql: incompleteMinutes,
-      above: 0,
+      above: INCOMPLETE_LIMIT,
       for: '1m',
       summary: `gRPC benchmark lost data on ${where}`,
       description: `${where} has {{ printf "%.0f" $values.A.Value }} incomplete minute(s) in the last ${INCOMPLETE_HOURS === 1 ? 'hour' : `${INCOMPLETE_HOURS} hours`}: rows the writer announced never arrived, or the subscriber restarted with unacknowledged rows. Those minutes stay excluded from results; this alert resolves once they are older than that, without anything having been repaired.`,
