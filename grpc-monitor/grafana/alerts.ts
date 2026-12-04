@@ -1,5 +1,4 @@
 import { datasource } from './clickhouse.js';
-import { localDisconnects } from './queries.js';
 
 // Grafana-managed alert rules for the benchmark's own health. They read the
 // same ClickHouse datasource as the dashboards, and the deploy pushes them to
@@ -17,8 +16,9 @@ const ROSTER_DAYS = 7;
 // A rollout stops the unit (TimeoutStopSec=240) and rebuilds on the host, so
 // silence and missing coverage only count after SILENT_MINUTES, plus `for`.
 const SILENT_MINUTES = 10;
-// Streams are judged on the last day of connection and coverage history.
-const STREAM_HOURS = 24;
+// A provider certified healthy at any point in PROVIDER_HOURS is expected to
+// stay certified.
+const PROVIDER_HOURS = 24;
 // Incomplete minutes alert while they are this recent. The marker itself is
 // permanent; the alert is a notice, not a state.
 const INCOMPLETE_HOURS = 1;
@@ -44,43 +44,21 @@ FROM (${boxWrites})
 ORDER BY region, cloud_provider`;
 
 // Minutes since each provider's stalest stream was last certified healthy, on
-// boxes that are writing, under each stream's latest configuration. A stream
-// counts from its first sighting until it is certified, so a new configuration
-// is not stale on arrival. `providerDown` selects the streams whose latest
-// connection event is a disconnect or failed reconnect that the provider caused;
-// the rest are connected (or dropped by the subscriber's own backlog) but not
-// certified. Every provider has a row in both, with 0 when no stream qualifies.
-function staleCoverage(providerDown: boolean): string {
-  return `WITH observed AS (
-  SELECT region, cloud_provider, subscription_id, ifNull(provider, '') AS stream_provider, data_type, commitment,
-         ifNull(interval_end, interval_start) AS at, 1 AS healthy, 0 AS event, 0 AS down
+// boxes that are writing. Whether the provider dropped the stream or it is
+// connected but not certified is in benchmark_connection_events, for the
+// responder to read. A provider that never certified has no row here, and one
+// removed from the configuration keeps its row for PROVIDER_HOURS.
+export const providerStale = `SELECT region, cloud_provider, provider, max(stale) / 60 AS stale_minutes
+FROM (
+  SELECT region, cloud_provider, provider, data_type, commitment,
+         dateDiff('second', max(ifNull(interval_end, interval_start)), now()) AS stale
   FROM benchmark_measurement_health
-  WHERE status = 'healthy' AND interval_start > now() - INTERVAL ${STREAM_HOURS} HOUR
-  UNION ALL
-  SELECT region, cloud_provider, subscription_id, provider AS stream_provider, data_type, commitment,
-         event_utc AS at, 0 AS healthy, 1 AS event, NOT connected AND reason NOT IN ${localDisconnects} AS down
-  FROM benchmark_connection_events
-  WHERE event_utc > now() - INTERVAL ${STREAM_HOURS} HOUR),
- streams AS (
-  SELECT region, cloud_provider, subscription_id, stream_provider, data_type, commitment,
-         max(at) AS last_at,
-         greatest(maxIf(at, healthy = 1), min(at)) AS covered_at,
-         argMaxIf(down, at, event = 1) AS provider_down
-  FROM observed WHERE stream_provider != ''
-  GROUP BY region, cloud_provider, subscription_id, stream_provider, data_type, commitment)
-SELECT region, cloud_provider, stream_provider AS provider,
-       maxIf(dateDiff('second', covered_at, now()), provider_down = ${providerDown ? 1 : 0}) / 60 AS stale_minutes
-FROM streams
-WHERE (region, cloud_provider, data_type, commitment, subscription_id) IN (
-   SELECT region, cloud_provider, data_type, commitment, argMax(subscription_id, last_at) FROM streams
-   GROUP BY region, cloud_provider, data_type, commitment)
-  AND (region, cloud_provider) IN (
+  WHERE status = 'healthy' AND provider IS NOT NULL AND interval_start > now() - INTERVAL ${PROVIDER_HOURS} HOUR
+  GROUP BY region, cloud_provider, provider, data_type, commitment)
+WHERE (region, cloud_provider) IN (
    SELECT region, cloud_provider FROM (${boxWrites}) WHERE seen > now() - INTERVAL ${SILENT_MINUTES} MINUTE)
 GROUP BY region, cloud_provider, provider
 ORDER BY region, cloud_provider, provider`;
-}
-export const providerDark = staleCoverage(true);
-export const coverageUnknown = staleCoverage(false);
 
 // The dashboards' definition of an incomplete minute (rollups.ts), per box.
 export const incompleteMinutes = `SELECT region, cloud_provider, toFloat64(countIf(bad)) AS incomplete_minutes
@@ -163,24 +141,14 @@ export const alertGroup = {
       runbook: 'https://www.notion.so/42bd36dad52d8139a89dc89194e3fe1f',
     }),
     rule({
-      uid: 'grpc-bench-provider-dark',
-      title: 'gRPC provider dark (disconnected, no healthy coverage)',
-      sql: providerDark,
+      uid: 'grpc-bench-provider-unhealthy',
+      title: 'gRPC provider not certified healthy (dark or coverage unknown)',
+      sql: providerStale,
       above: SILENT_MINUTES,
       for: '5m',
-      summary: `{{ $labels.provider }} gRPC streams are down from ${where}`,
-      description: `At least one {{ $labels.provider }} stream on ${where} has had no certified-healthy interval for {{ printf "%.0f" $values.A.Value }} minutes, and its latest connection event is a disconnect or failed reconnect on the provider's side. The same provider firing in many regions is a provider-wide outage or a bad credential.`,
+      summary: `{{ $labels.provider }} is not certified healthy on ${where}`,
+      description: `At least one {{ $labels.provider }} stream on ${where} has had no certified-healthy interval for {{ printf "%.0f" $values.A.Value }} minutes. Those windows count in no published number. The provider dropped the stream, or it is connected but not certified: benchmark_connection_events tells which. The same provider in many regions is a provider-wide outage or a bad credential; every provider on a box points at the box (reference RPC, backlog, storage).`,
       runbook: 'https://www.notion.so/42bd36dad52d8190b1c4ee5813ba6c07',
-    }),
-    rule({
-      uid: 'grpc-bench-coverage-unknown',
-      title: 'gRPC benchmark coverage unknown (connected, not certified healthy)',
-      sql: coverageUnknown,
-      above: SILENT_MINUTES,
-      for: '5m',
-      summary: `{{ $labels.provider }} coverage is unknown on ${where}`,
-      description: `At least one {{ $labels.provider }} stream on ${where} has had no certified-healthy interval for {{ printf "%.0f" $values.A.Value }} minutes although the provider did not drop it. Those windows count in no published number. Every provider on a box points at the box (reference RPC, backlog, storage); one provider points at that provider's stream.`,
-      runbook: 'https://www.notion.so/42bd36dad52d81cf9432d0c0e0cd28cf',
     }),
     rule({
       uid: 'grpc-bench-incomplete-minutes',

@@ -97,16 +97,15 @@ For a local trial, `docker compose up` starts ClickHouse and a Grafana with the 
 
 ## Alert rules
 
-[`grafana/alerts.ts`](../grafana/alerts.ts) defines four Grafana-managed alert rules on the benchmark's own health, generated into [`grafana/solana-streaming-alerts.json`](../grafana/solana-streaming-alerts.json) by the same build:
+[`grafana/alerts.ts`](../grafana/alerts.ts) defines three Grafana-managed alert rules on the benchmark's own health, generated into [`grafana/solana-streaming-alerts.json`](../grafana/solana-streaming-alerts.json) by the same build:
 
 | Rule | Fires when |
 |---|---|
 | `grpc-bench-box-dark` | A subscriber that wrote in the last 7 days has written nothing for 10 minutes. Also fires when the query fails or returns no subscribers. |
-| `grpc-bench-provider-dark` | A provider's stream has had no certified-healthy interval for 10 minutes and its latest connection event is a disconnect or failed reconnect on the provider's side. |
-| `grpc-bench-coverage-unknown` | A provider's stream has had no certified-healthy interval for 10 minutes without the provider having dropped it: connected but not certified, or dropped by the subscriber's own backlog. |
+| `grpc-bench-provider-unhealthy` | A provider's stream has had no certified-healthy interval for 10 minutes: the provider dropped it, or it is connected but not certified. `benchmark_connection_events` tells which. |
 | `grpc-bench-incomplete-minutes` | `benchmark_dirty_minutes` marks a minute of the last hour incomplete (`expected > revision` or `incomplete > 0`), five minutes after it closed. |
 
-The two stream rules skip silent subscribers and follow each stream's latest configuration, so one failure raises one alert. The file is the request body of Grafana's provisioning API for a rule group; rules read the dashboards' data source and never the raw event table:
+The provider rule skips silent subscribers, so a dead subscriber raises one alert. It knows a provider by its healthy intervals of the last 24 hours: one that never certified is not reported, and one removed from the configuration is until its last interval ages out. The file is the request body of Grafana's provisioning API for a rule group; rules read the dashboards' data source and never the raw event table:
 
 ```sh
 curl -X PUT "$GRAFANA_SERVER/api/v1/provisioning/folder/<folder uid>/rule-groups/grpc-streaming-benchmark" \
