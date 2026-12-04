@@ -1,5 +1,5 @@
-//! A processed account update or transaction on a fork that never confirms is
-//! delivered only by providers that replayed that fork. Counting every other
+//! A processed account update, transaction or slot status on a fork that never
+//! confirms is delivered only by providers that replayed that fork. Counting every other
 //! provider as missing its deadline would measure fork exposure, not reliability. A
 //! processed miss waits for its slot's fate: in a confirmed slot it is a missed
 //! deadline (`missed`); in a dead or never-confirmed slot it is recorded as `forked`.
@@ -88,7 +88,7 @@ struct Pending {
     rows: Vec<LagRecord>,
 }
 
-/// Holds misses of one processed stream until their slot's fate is known.
+/// Holds misses of one processed stream, slots included, until their slot's fate is known.
 pub struct ForkFilter {
     pending: BTreeMap<u64, Pending>,
     rows: usize,

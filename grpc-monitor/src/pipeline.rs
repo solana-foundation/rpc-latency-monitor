@@ -16,10 +16,7 @@ use crate::{
     config::Config,
     forks::{ForkFilter, SlotFates},
     matcher::Matcher,
-    model::{
-        Arrival, Commitment, CoverageRecord, DataType, EventKey, GapRecord, StorageRecord,
-        StreamKind,
-    },
+    model::{Arrival, Commitment, CoverageRecord, EventKey, GapRecord, StorageRecord, StreamKind},
     slots::{Reference, ReferenceCommitment, Rejection},
     stream::{InFlight, StreamControl},
 };
@@ -52,8 +49,8 @@ struct StreamState {
     storage_stalled: bool,
     /// Recovery from storage or reference gaps must not bridge unknown time.
     healthy_after: Option<(Instant, SystemTime)>,
-    /// Slot streams record slot statuses; processed account and transaction
-    /// streams hold their misses until the slot's fate is known.
+    /// Slot streams record slot statuses; processed streams, including the slot
+    /// stream itself, hold their misses until the slot's fate is known.
     fates: Arc<SlotFates>,
     forks: Option<ForkFilter>,
     reference: watch::Receiver<Reference>,
@@ -79,13 +76,15 @@ impl StreamState {
         reference: watch::Receiver<Reference>,
     ) -> Self {
         let snapshot = *reference.borrow();
-        let forks = (kind.commitment == Commitment::Processed && kind.data_type != DataType::Slot)
-            .then(|| {
-                ForkFilter::new(
-                    config.slot_confirmation_timeout,
-                    config.expired_key_capacity(),
-                )
-            });
+        // The slot stream needs this too: providers that replayed a block the
+        // cluster later skipped send lifecycle statuses (first shred, bank
+        // created, completed, processed) the others never see.
+        let forks = (kind.commitment == Commitment::Processed).then(|| {
+            ForkFilter::new(
+                config.slot_confirmation_timeout,
+                config.expired_key_capacity(),
+            )
+        });
         Self {
             kind,
             matcher: Matcher::new(
@@ -573,7 +572,7 @@ pub async fn match_stream(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::model::Outcome;
+    use crate::model::{DataType, Outcome};
     use yellowstone_grpc_proto::geyser::SlotStatus;
 
     /// A live reference must advance to be renewed.
@@ -1422,6 +1421,10 @@ mod tests {
                 ))
                 .unwrap();
         }
+        // Processed misses wait for the slot's fate; this test is about the
+        // reference, so the slot is already confirmed.
+        let fates = Arc::new(SlotFates::default());
+        fates.record(1041, SlotStatus::SlotConfirmed as i32);
         let task = tokio::spawn(super::match_stream(
             test_kind(),
             2,
@@ -1429,7 +1432,7 @@ mod tests {
             arrivals,
             controls,
             Arc::new(InFlight::new(2)),
-            Arc::default(),
+            fates,
             references.subscribe(),
             shutdown,
             storage,
@@ -1787,6 +1790,9 @@ mod tests {
         for provider in 0..2 {
             controls_tx.try_send(connected(provider, at, utc)).unwrap();
         }
+        // Processed misses wait for the slot's fate; slot 18 is already confirmed.
+        let fates = Arc::new(SlotFates::default());
+        fates.record(18, SlotStatus::SlotConfirmed as i32);
         let task = tokio::spawn(match_stream(
             test_kind(),
             2,
@@ -1794,7 +1800,7 @@ mod tests {
             arrivals_rx,
             controls_rx,
             Arc::new(InFlight::new(2)),
-            Arc::default(),
+            fates,
             watch::channel(false).1,
             storage_tx,
             Duration::ZERO,
@@ -2312,5 +2318,64 @@ mod tests {
         let mut rows = outcomes(txs.close(end, end));
         rows.sort_unstable_by_key(|row| row.0);
         assert_eq!(rows, [(10, 1, Outcome::Missed), (11, 1, Outcome::Forked)]);
+    }
+
+    #[test]
+    fn slot_status_misses_on_skipped_slots_are_forked() {
+        let mut config = Config::example();
+        config.connection_warmup = Duration::ZERO;
+        let kind = StreamKind {
+            data_type: DataType::Slot,
+            commitment: Commitment::Processed,
+        };
+        let mut slots = test_state(kind, 2, &config, Arc::new(SlotFates::default()));
+        let (at, utc) = (Instant::now(), SystemTime::now());
+        for provider in 0..2 {
+            slots
+                .matcher
+                .connection_change(provider, at, utc, true, "subscribed");
+        }
+        // Only provider 0 replayed these blocks, so only it sends their first shred.
+        for slot in [20, 21] {
+            slots.arrival(
+                Arrival {
+                    message_bytes: None,
+                    provider: 0,
+                    key: EventKey::Slot {
+                        slot,
+                        status: SlotStatus::SlotFirstShredReceived as i32,
+                    },
+                    at: at + Duration::from_millis(1),
+                    utc,
+                },
+                config.processing_grace,
+            );
+        }
+        let outcomes = |rows: Vec<StorageRecord>| -> Vec<(u64, usize, Outcome)> {
+            let mut rows: Vec<_> = rows
+                .into_iter()
+                .filter_map(|row| match row {
+                    StorageRecord::Lag(lag) => Some((lag.key.slot(), lag.provider, lag.outcome)),
+                    _ => None,
+                })
+                .collect();
+            rows.sort_unstable_by_key(|row| (row.0, row.1));
+            rows
+        };
+        // Provider 1's misses wait for each slot's fate.
+        let end = at + config.window + Duration::from_secs(1);
+        assert_eq!(
+            outcomes(slots.close(end, end)),
+            [(20, 0, Outcome::OnTime), (21, 0, Outcome::OnTime)]
+        );
+        // Slot 20 is confirmed, so provider 1 missed a real status. Slot 21 never
+        // confirms (the cluster skipped it), so its miss is forked after the timeout.
+        slots.fates.record(20, SlotStatus::SlotConfirmed as i32);
+        assert_eq!(outcomes(slots.close(end, end)), [(20, 1, Outcome::Missed)]);
+        let later = end + config.slot_confirmation_timeout;
+        assert_eq!(
+            outcomes(slots.close(later, later)),
+            [(21, 1, Outcome::Forked)]
+        );
     }
 }
