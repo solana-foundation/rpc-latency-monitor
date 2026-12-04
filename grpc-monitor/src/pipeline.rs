@@ -407,7 +407,7 @@ impl StreamState {
         }
         // A slot's fate is a fact regardless of whether this comparison is complete.
         if let EventKey::Slot { slot, status } = arrival.key {
-            self.fates.record(slot, status);
+            self.fates.record_delivery(slot, arrival.provider, status);
         }
         if stale {
             rows.extend(self.matcher.arrival_incomplete(arrival));
