@@ -20,6 +20,14 @@ REF="${1:-}"
 # Always the folder alerts-route.json matches (deploy.sh creates it with its uid
 # as the title), so the rules cannot land somewhere the route does not reach.
 FOLDER_UID="grpc-latency"
+# Missing only when deploy.sh published the dashboards to another folder.
+code="$(curl -sS -o /dev/null -w '%{http_code}' "$GRAFANA_API_URL/api/folders/$FOLDER_UID" \
+  -H "Authorization: Bearer $GRAFANA_API_TOKEN")"
+case "$code" in
+  200) ;;
+  404) echo "warn: Grafana folder $FOLDER_UID does not exist — alert rules not published"; exit 0 ;;
+  *) echo "error: reading Grafana folder $FOLDER_UID returned HTTP $code" >&2; exit 1 ;;
+esac
 
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
