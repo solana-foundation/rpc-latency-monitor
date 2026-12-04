@@ -27,7 +27,7 @@ const INCOMPLETE_HOURS = 1;
 const SETTLE_MINUTES = 5;
 // A failed insert restarts the subscriber and costs a minute or two; boxes far
 // from ClickHouse do that several times a day. Only a run of them alerts.
-const INCOMPLETE_LIMIT = 5;
+const INCOMPLETE_LIMIT = 10;
 
 // The latest write of each box, to any table it owns. Minute markers span the
 // whole roster; the other two tables only matter when they are newer.

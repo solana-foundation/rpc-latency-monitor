@@ -176,7 +176,7 @@
                 "evaluator": {
                   "type": "gt",
                   "params": [
-                    5
+                    10
                   ]
                 }
               }
