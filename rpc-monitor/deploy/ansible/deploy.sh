@@ -5,7 +5,7 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 # PLAYBOOK=monitor.yml (rpc-monitor, needs IMAGE_SHA) or grpc-bench.yml (the
 # gRPC benchmark from grpc-monitor/ at GRPC_BENCH_REF, default this checkout's
-# HEAD, then publishes its dashboards from that same commit).
+# HEAD, then publishes its dashboards and alert rules from that same commit).
 PLAYBOOK="${PLAYBOOK:-monitor.yml}"
 IMAGE_SHA="${IMAGE_SHA:-}"
 LIMIT="${LIMIT:-}"
@@ -74,7 +74,7 @@ ansible-playbook "$PLAYBOOK" \
 # (geyser FRA ClickHouse, database benchmark).
 BENCH_FOLDER_UID="${GRPC_BENCH_GRAFANA_FOLDER_UID:-grpc-latency}"
 if [ -z "${GRAFANA_API_URL:-}" ] || [ -z "${GRAFANA_API_TOKEN:-}" ]; then
-  echo "warn: GRAFANA_API_URL/GRAFANA_API_TOKEN unset — benchmark dashboards not published"
+  echo "warn: GRAFANA_API_URL/GRAFANA_API_TOKEN unset — benchmark dashboards and alert rules not published"
 else
   # Idempotent: 409/412 just means the folder already exists.
   code="$(curl -sS -o /dev/null -w '%{http_code}' -X POST "$GRAFANA_API_URL/api/folders" \
@@ -90,4 +90,6 @@ else
         --data-binary @- >/dev/null
     echo "published dashboard ${name} @ ${GRPC_BENCH_REF:0:7} -> folder ${BENCH_FOLDER_UID}"
   done
+  # The alert rules read the same tables, so they follow the same ref.
+  "$SCRIPT_DIR/grpc-bench-alerts.sh" "$GRPC_BENCH_REF"
 fi

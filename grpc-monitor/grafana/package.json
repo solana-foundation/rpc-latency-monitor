@@ -6,7 +6,7 @@
     "build": "tsx dashboard.ts",
     "check": "tsc --noEmit",
     "deploy": "npm run check && npm run build && tsx deploy.ts",
-    "test": "python3 tests/all_streams.py && python3 tests/outages.py && python3 tests/location_map.py",
+    "test": "python3 tests/all_streams.py && python3 tests/outages.py && python3 tests/location_map.py && python3 tests/alerts.py",
     "test:rollups": "python3 tests/rollups.py"
   },
   "dependencies": {

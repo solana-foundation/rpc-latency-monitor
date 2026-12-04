@@ -1,0 +1,6 @@
+{
+  "receiver": "rpc-monitor-slack",
+  "object_matchers": [["grafana_folder", "=", "grpc-latency"]],
+  "group_by": ["alertname", "provider"],
+  "repeat_interval": "1w"
+}

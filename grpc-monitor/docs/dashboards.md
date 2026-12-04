@@ -95,6 +95,26 @@ To install manually, use **Dashboards → New → Import** and upload each gener
 
 For a local trial, `docker compose up` starts ClickHouse and a Grafana with the data source and the generated dashboards provisioned, at <http://localhost:3000> (anonymous viewer access; sign in as `admin`/`admin` to edit). Provisioned dashboards use the generated JSON as is, so the Overview shows rows instead of the tabs that `deploy` creates.
 
+## Alert rules
+
+[`grafana/alerts.ts`](../grafana/alerts.ts) defines three Grafana-managed alert rules on the benchmark's own health, generated into [`grafana/solana-streaming-alerts.json`](../grafana/solana-streaming-alerts.json) by the same build:
+
+| Rule | Fires when |
+|---|---|
+| `grpc-bench-box-dark` | A subscriber that wrote in the last 7 days has written nothing for 10 minutes. Also fires when the query fails or returns no subscribers. |
+| `grpc-bench-provider-unhealthy` | A provider's stream has had no certified-healthy interval for 10 minutes: the provider dropped it, or it is connected but not certified. `benchmark_connection_events` tells which. |
+| `grpc-bench-incomplete-minutes` | `benchmark_dirty_minutes` marks more than ten minutes of the last hour incomplete (`expected > revision` or `incomplete > 0`), each counted five minutes after it closed. |
+
+The provider rule skips silent subscribers, so a dead subscriber raises one alert. It knows a provider by its healthy intervals of the last 24 hours: one that never certified is not reported, and one removed from the configuration is until its last interval ages out. The file is the request body of Grafana's provisioning API for a rule group; rules read the dashboards' data source and never the raw event table:
+
+```sh
+curl -X PUT "$GRAFANA_SERVER/api/v1/provisioning/folder/<folder uid>/rule-groups/grpc-streaming-benchmark" \
+  -H "Authorization: Bearer $GRAFANA_TOKEN" -H "Content-Type: application/json" \
+  --data-binary @grafana/solana-streaming-alerts.json
+```
+
+Routing is up to your notification policies. [`grafana/alerts-route.json`](../grafana/alerts-route.json) is the route this repository's own deployment uses.
+
 ## Data source
 
 The dashboards need a ClickHouse data source with UID `benchmark-clickhouse` (override with `CLICKHOUSE_DATASOURCE_UID` when building, or edit the UID in the JSON) and read access to your benchmark database.
@@ -109,4 +129,4 @@ The dashboards need a ClickHouse data source with UID `benchmark-clickhouse` (ov
 
 ## Tests
 
-`npm --prefix grafana test` runs the generated dashboard SQL in `clickhouse-local` against small fixtures (it needs Python 3 and the [`clickhouse`](https://clickhouse.com/docs/install) CLI). `npm --prefix grafana run test:rollups` checks that summaries and raw rows give the same results on a real ClickHouse server; see [CONTRIBUTING.md](../CONTRIBUTING.md).
+`npm --prefix grafana test` runs the generated dashboard and alert SQL in `clickhouse-local` against small fixtures (it needs Python 3 and the [`clickhouse`](https://clickhouse.com/docs/install) CLI). `npm --prefix grafana run test:rollups` checks that summaries and raw rows give the same results on a real ClickHouse server; see [CONTRIBUTING.md](../CONTRIBUTING.md).
