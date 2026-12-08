@@ -640,7 +640,7 @@
                   "type": "prometheus",
                   "uid": "${GRAFANA_DATASOURCE_UID}"
                 },
-                "expr": "(sum by (provider, infra) (increase(rpc_requests_total{status=\"success\"}[30m] offset 1d)) > 0) unless (sum by (provider, infra) (rate(rpc_requests_total{status=\"success\"}[30m])) > 0)",
+                "expr": "(sum by (provider, infra) (increase(rpc_requests_total{status=\"success\", infra!=\"latitude\"}[30m] offset 1d)) > 0) unless (sum by (provider, infra) (rate(rpc_requests_total{status=\"success\"}[30m])) > 0)",
                 "instant": true,
                 "intervalMs": 1000,
                 "maxDataPoints": 43200
@@ -793,7 +793,7 @@
                   "type": "prometheus",
                   "uid": "${GRAFANA_DATASOURCE_UID}"
                 },
-                "expr": "(count by (infra, region) (last_over_time(rpc_up[7d]))) unless (count by (infra, region) (rpc_up))",
+                "expr": "(count by (infra, region) (last_over_time(rpc_up{infra!=\"latitude\"}[7d]))) unless (count by (infra, region) (rpc_up))",
                 "instant": true,
                 "intervalMs": 1000,
                 "maxDataPoints": 43200
