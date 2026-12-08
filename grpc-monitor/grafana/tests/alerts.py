@@ -1,4 +1,5 @@
-"""Alert rule SQL against a small fleet: a live box, a dark box and a retired one.
+"""Alert rule SQL against a small fleet: a live box, a dark box, a retired one and
+a box from a retired provider.
 
 Run with: python3 grafana/tests/alerts.py (needs dashboard dependencies and the
 clickhouse CLI). The rules use now(), so fixture times are minutes before now.
@@ -18,12 +19,12 @@ def ago(minutes):
     return f'now() - INTERVAL {minutes} MINUTE'
 
 
-def minute(region, minutes, revision=1, expected=0, incomplete=0):
-    return f"('{region}','metal',{ago(minutes)},{revision},{expected},{incomplete})"
+def minute(region, minutes, revision=1, expected=0, incomplete=0, cloud='metal'):
+    return f"('{region}','{cloud}',{ago(minutes)},{revision},{expected},{incomplete})"
 
 
-def healthy(region, subscription, provider, minutes, data_type='transaction'):
-    return (f"('{region}','metal','{subscription}','{provider}','{data_type}','processed',"
+def healthy(region, subscription, provider, minutes, data_type='transaction', cloud='metal'):
+    return (f"('{region}','{cloud}','{subscription}','{provider}','{data_type}','processed',"
             f"{ago(minutes + 1)},{ago(minutes)},'healthy','certified interval')")
 
 
@@ -43,6 +44,11 @@ minutes = [
     minute('FRA', 30, revision=2, expected=5), minute('FRA', 30, revision=3),
     minute('FRA', 2, revision=0, expected=5),
     minute('FRA', 120, incomplete=1),
+    # A retired provider's box: dark and with incomplete minutes, but never reported.
+    minute('LAT', 60, cloud='latitude'), minute('LAT', 10, incomplete=1, cloud='latitude'),
+    # Another retired-provider box that is still writing, so only the exclusion
+    # keeps its stale provider out of providerStale.
+    minute('LAT2', 1, cloud='latitude'),
 ]
 health = [
     healthy('FRA', 'tx-new', 'steady', 1),
@@ -54,6 +60,7 @@ health = [
     healthy('FRA', 'tx-old', 'removed', 300),
     healthy('FRA', 'tx-old', 'aged', 25 * 60),
     healthy('AMS', 'tx-new', 'steady', 121),
+    healthy('LAT2', 'tx-new', 'retired', 30, cloud='latitude'),
     # Unknown markers for all providers certify nothing and name no provider.
     "('FRA','metal','tx-new',NULL,'transaction','processed',now(),NULL,'unknown','reference stale')",
 ]
