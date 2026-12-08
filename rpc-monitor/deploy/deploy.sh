@@ -32,10 +32,10 @@ run_metal() {
 case "$PROVIDER" in
   gcp)      run_gcp ;;
   aws)      run_aws ;;
-  latitude) run_metal latitude ;;
+  latitude) echo "latitude is decommissioned (hosts treated as compromised, 2026-12-08)" >&2; exit 1 ;;
   tsw)      run_metal tsw ;;
-  all)      run_gcp; run_aws; run_metal latitude; run_metal tsw ;;
-  *) echo "unknown provider: $PROVIDER (all|gcp|aws|latitude|tsw)" >&2; exit 1 ;;
+  all)      run_gcp; run_aws; run_metal tsw ;;
+  *) echo "unknown provider: $PROVIDER (all|gcp|aws|tsw)" >&2; exit 1 ;;
 esac
 
 echo "deploy complete (provider=$PROVIDER)"

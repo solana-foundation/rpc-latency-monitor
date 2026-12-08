@@ -41,7 +41,7 @@ on:
       provider:
         description: "Which metal provider(s) to deploy to"
         type: choice
-        options: [all, latitude, tsw]
+        options: [all, tsw]
         default: all
         required: true
 
@@ -141,7 +141,7 @@ jobs:
           else
             WHY="gRPC benchmark changes in ${GITHUB_SHA:0:7}"
           fi
-          case "$PROVIDER" in all) METAL_HOSTS="latitude:tsw" ;; *) METAL_HOSTS="$PROVIDER" ;; esac
+          case "$PROVIDER" in all) METAL_HOSTS="tsw" ;; *) METAL_HOSTS="$PROVIDER" ;; esac
           echo "gRPC benchmark rollout: ${REF:0:7} to $METAL_HOSTS ($WHY)"
 
           DEFAULTS=rpc-monitor/deploy/ansible/roles/grpc_bench/defaults/main.yml

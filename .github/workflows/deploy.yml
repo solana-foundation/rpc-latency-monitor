@@ -14,9 +14,9 @@ on:
         required: false
         default: ""
       provider:
-        description: "Which provider(s) to deploy (all = every provider; gcp/aws via terraform, latitude/tsw via ansible)"
+        description: "Which provider(s) to deploy (all = every provider; gcp/aws via terraform, tsw via ansible)"
         type: choice
-        options: [all, gcp, aws, latitude, tsw]
+        options: [all, gcp, aws, tsw]
         default: all
         required: true
   workflow_run:
