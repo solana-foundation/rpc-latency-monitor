@@ -1,7 +1,9 @@
 # Rolled out separately from monitor.yml (own workflow step and Slack thread),
 # so a benchmark failure never strands or mislabels an rpc-monitor rollout.
 - name: Deploy the Yellowstone gRPC benchmark beside rpc-monitor
-  hosts: tsw:latitude
+  # Latitude is out of the fleet: its hosts are treated as compromised (2026-12-08)
+  # and must never receive secrets again.
+  hosts: tsw
   gather_facts: true
   roles:
     - grpc_bench

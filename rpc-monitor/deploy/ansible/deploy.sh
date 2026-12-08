@@ -39,7 +39,6 @@ materialize() {
   chmod 600 "$file"
   echo "materialized $2 from $var"
 }
-materialize INVENTORY_LATITUDE_B64 inventory/latitude.yml
 materialize INVENTORY_TSW_B64 inventory/teraswitch.yml
 materialize KNOWN_HOSTS_B64 known_hosts
 
