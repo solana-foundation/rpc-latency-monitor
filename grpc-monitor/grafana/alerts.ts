@@ -28,6 +28,11 @@ const SETTLE_MINUTES = 5;
 // A failed insert restarts the subscriber and costs a minute or two; boxes far
 // from ClickHouse do that several times a day. Only a run of them alerts.
 const INCOMPLETE_LIMIT = 10;
+// Providers taken out of the fleet. Their boxes stop writing for good, so they
+// leave the roster at once instead of alerting as dark for ROSTER_DAYS.
+// Latitude: hosts treated as compromised and decommissioned (2026-12-08).
+const RETIRED_PROVIDERS = ['latitude'];
+const active = `cloud_provider NOT IN (${RETIRED_PROVIDERS.map((p) => `'${p}'`).join(', ')})`;
 
 // The latest write of each box, to any table it owns. Minute markers span the
 // whole roster; the other two tables only matter when they are newer.
@@ -40,6 +45,7 @@ const boxWrites = `SELECT region, cloud_provider, max(seen) AS seen FROM (
   UNION ALL
   SELECT region, cloud_provider, toDateTime(max(interval_start), 'UTC') AS seen FROM benchmark_measurement_health
   WHERE interval_start > now() - INTERVAL 1 HOUR GROUP BY region, cloud_provider)
+ WHERE ${active}
  GROUP BY region, cloud_provider`;
 
 export const boxSilence = `SELECT region, cloud_provider, dateDiff('second', seen, now()) / 60 AS silent_minutes
@@ -69,6 +75,7 @@ FROM (
   SELECT region, cloud_provider, bucket, sum(expected) > sum(revision) OR sum(incomplete) > 0 AS bad
   FROM benchmark_dirty_minutes
   WHERE bucket > now() - INTERVAL ${INCOMPLETE_HOURS} HOUR AND bucket < now() - INTERVAL ${SETTLE_MINUTES} MINUTE
+    AND ${active}
   GROUP BY region, cloud_provider, bucket)
 GROUP BY region, cloud_provider
 ORDER BY region, cloud_provider`;
