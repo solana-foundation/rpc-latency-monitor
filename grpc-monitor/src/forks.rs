@@ -1,8 +1,11 @@
-//! A processed account update or transaction on a fork that never confirms is
-//! delivered only by providers that replayed that fork. Counting every other
+//! A processed account update, transaction or slot status on a fork that never
+//! confirms is delivered only by providers that replayed that fork. Counting every other
 //! provider as missing its deadline would measure fork exposure, not reliability. A
 //! processed miss waits for its slot's fate: in a confirmed slot it is a missed
 //! deadline (`missed`); in a dead or never-confirmed slot it is recorded as `forked`.
+//! A missed dead status is the inverse: it is `missed` only on a dead slot whose
+//! full block the provider's node had (it sent created bank, completed or
+//! processed for it); otherwise, including on a confirmed slot, it is `forked`.
 
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -13,7 +16,7 @@ use std::{
 use tokio::time::Instant;
 use yellowstone_grpc_proto::geyser::SlotStatus;
 
-use crate::model::{LagRecord, Outcome, StorageRecord};
+use crate::model::{EventKey, LagRecord, Outcome, StorageRecord};
 
 /// Slots remembered below the RPC's finalized reference (about an hour at 400 ms).
 /// A pending miss resolves long before its slot falls out of this range.
@@ -29,6 +32,8 @@ pub struct SlotFates {
 struct Fates {
     confirmed: BTreeSet<u64>,
     dead: BTreeSet<u64>,
+    /// (slot, provider) pairs whose node had the slot's full block.
+    full_blocks: BTreeSet<(u64, usize)>,
     finalized: Option<u64>,
 }
 
@@ -40,6 +45,17 @@ pub enum Fate {
 }
 
 impl SlotFates {
+    pub fn record_delivery(&self, slot: u64, provider: usize, status: i32) {
+        self.record(slot, status);
+        if matches!(
+            SlotStatus::try_from(status),
+            Ok(SlotStatus::SlotCreatedBank | SlotStatus::SlotCompleted | SlotStatus::SlotProcessed)
+        ) {
+            let mut fates = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+            fates.full_blocks.insert((slot, provider));
+        }
+    }
+
     pub fn record(&self, slot: u64, status: i32) {
         let mut fates = self.inner.lock().unwrap_or_else(|e| e.into_inner());
         match SlotStatus::try_from(status) {
@@ -64,6 +80,7 @@ impl SlotFates {
             let floor = finalized.saturating_sub(RETAINED_SLOTS);
             fates.confirmed = fates.confirmed.split_off(&floor);
             fates.dead = fates.dead.split_off(&floor);
+            fates.full_blocks = fates.full_blocks.split_off(&(floor, 0));
         }
     }
 
@@ -81,6 +98,11 @@ impl SlotFates {
             Fate::Unknown
         }
     }
+
+    fn had_full_block(&self, slot: u64, provider: usize) -> bool {
+        let fates = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        fates.full_blocks.contains(&(slot, provider))
+    }
 }
 
 struct Pending {
@@ -88,7 +110,7 @@ struct Pending {
     rows: Vec<LagRecord>,
 }
 
-/// Holds misses of one processed stream until their slot's fate is known.
+/// Holds misses of one processed stream, slots included, until their slot's fate is known.
 pub struct ForkFilter {
     pending: BTreeMap<u64, Pending>,
     rows: usize,
@@ -122,8 +144,6 @@ impl ForkFilter {
                 StorageRecord::Lag(lag) if lag.outcome == Outcome::Missed => {
                     let slot = lag.key.slot();
                     match fates.fate(slot) {
-                        Fate::Confirmed => out.push(StorageRecord::Lag(lag)),
-                        Fate::Forked => out.push(forked(lag)),
                         Fate::Unknown => {
                             self.pending
                                 .entry(slot)
@@ -135,6 +155,8 @@ impl ForkFilter {
                                 .push(lag);
                             self.rows += 1;
                         }
+                        Fate::Confirmed => out.push(settle(lag, Fate::Confirmed, fates)),
+                        Fate::Forked => out.push(settle(lag, Fate::Forked, fates)),
                     }
                 }
                 row => out.push(row),
@@ -142,17 +164,16 @@ impl ForkFilter {
         }
         let timeout = self.timeout;
         self.pending.retain(|slot, pending| {
-            let fate = match fates.fate(*slot) {
-                Fate::Unknown if now.duration_since(pending.since) >= timeout => Fate::Forked,
-                fate => fate,
-            };
-            if fate == Fate::Unknown {
+            let fate = fates.fate(*slot);
+            let expired = now.duration_since(pending.since) >= timeout;
+            if fate == Fate::Unknown && !expired {
                 return true;
             }
             self.rows -= pending.rows.len();
             out.extend(pending.rows.drain(..).map(|lag| match fate {
-                Fate::Confirmed => StorageRecord::Lag(lag),
-                _ => forked(lag),
+                Fate::Unknown => forked(lag),
+                Fate::Confirmed => settle(lag, Fate::Confirmed, fates),
+                Fate::Forked => settle(lag, Fate::Forked, fates),
             }));
             false
         });
@@ -177,6 +198,24 @@ impl ForkFilter {
     }
 }
 
+/// Outcome of a miss on a slot whose fate is decided.
+fn settle(lag: LagRecord, fate: Fate, fates: &SlotFates) -> StorageRecord {
+    let dead_status = matches!(
+        lag.key,
+        EventKey::Slot { status, .. } if status == SlotStatus::SlotDead as i32
+    );
+    match (fate, dead_status) {
+        (Fate::Confirmed, false) => StorageRecord::Lag(lag),
+        (Fate::Forked, true) if fates.had_full_block(lag.key.slot(), lag.provider) => {
+            StorageRecord::Lag(lag)
+        }
+        (Fate::Forked, true)
+        | (Fate::Confirmed, true)
+        | (Fate::Forked, false)
+        | (Fate::Unknown, _) => forked(lag),
+    }
+}
+
 fn forked(lag: LagRecord) -> StorageRecord {
     StorageRecord::Lag(LagRecord {
         outcome: Outcome::Forked,
@@ -187,7 +226,7 @@ fn forked(lag: LagRecord) -> StorageRecord {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::model::{Commitment, DataType, EventKey, StreamKind};
+    use crate::model::{Commitment, DataType, StreamKind};
     use std::time::SystemTime;
 
     fn lag(slot: u64, provider: usize, outcome: Outcome) -> StorageRecord {
@@ -205,6 +244,21 @@ mod tests {
             provider,
             outcome,
             lag_ns: (outcome == Outcome::OnTime).then_some(0),
+        })
+    }
+
+    fn status_miss(slot: u64, status: i32) -> StorageRecord {
+        StorageRecord::Lag(LagRecord {
+            message_bytes: None,
+            stream: StreamKind {
+                data_type: DataType::Slot,
+                commitment: Commitment::Processed,
+            },
+            key: EventKey::Slot { slot, status },
+            first_utc: SystemTime::UNIX_EPOCH,
+            provider: 1,
+            outcome: Outcome::Missed,
+            lag_ns: None,
         })
     }
 
@@ -316,5 +370,46 @@ mod tests {
         assert_eq!(fates.fate(5), Fate::Unknown);
         assert_eq!(fates.fate(RETAINED_SLOTS + 10), Fate::Confirmed);
         assert_eq!(fates.fate(RETAINED_SLOTS + 11), Fate::Unknown);
+    }
+
+    #[test]
+    fn a_missed_dead_status_counts_only_on_a_dead_block_the_node_had() {
+        let fates = SlotFates::default();
+        let mut filter = ForkFilter::new(Duration::from_secs(30), 100);
+        let t = Instant::now();
+        let processed = SlotStatus::SlotProcessed as i32;
+        let completed = SlotStatus::SlotCompleted as i32;
+        let first_shred = SlotStatus::SlotFirstShredReceived as i32;
+        let held = vec![
+            status_miss(10, DEAD),
+            status_miss(10, processed),
+            status_miss(11, DEAD),
+            status_miss(12, DEAD),
+            status_miss(13, DEAD),
+        ];
+        assert!(filter.filter(held, t, &fates).is_empty());
+        // Provider 1's node had the full blocks of 10, 11 and 12, but only the first shred of 13.
+        fates.record_delivery(10, 1, processed);
+        fates.record_delivery(11, 1, completed);
+        fates.record_delivery(12, 1, completed);
+        fates.record_delivery(13, 1, first_shred);
+        fates.record_delivery(10, 0, DEAD);
+        fates.record_delivery(11, 0, DEAD);
+        fates.record(11, CONFIRMED);
+        fates.record_delivery(13, 0, DEAD);
+        let rows = filter.filter(vec![], t, &fates);
+        assert_eq!(
+            outcomes(&rows),
+            [
+                (10, 1, Outcome::Missed),
+                (10, 1, Outcome::Forked),
+                (11, 1, Outcome::Forked),
+                (13, 1, Outcome::Forked),
+            ]
+        );
+        let rows = filter.filter(vec![], t + Duration::from_secs(30), &fates);
+        assert_eq!(outcomes(&rows), [(12, 1, Outcome::Forked)]);
+        let rows = filter.filter(vec![status_miss(10, DEAD)], t, &fates);
+        assert_eq!(outcomes(&rows), [(10, 1, Outcome::Missed)]);
     }
 }
