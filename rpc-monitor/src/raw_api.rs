@@ -124,22 +124,23 @@ async fn raw_handler(
     headers: HeaderMap,
     Query(params): Query<HashMap<String, String>>,
 ) -> Response {
-    let token = headers
-        .get("authorization")
-        .and_then(|v| v.to_str().ok())
-        .and_then(|v| v.strip_prefix("Bearer "))
-        .map(str::trim);
-    let sub = match token.and_then(|t| verify_token(t, &state.config.jwt_secret)) {
-        Some(sub) => sub,
-        None => {
-            return error_response(
-                StatusCode::UNAUTHORIZED,
-                "invalid, expired, or missing token",
-            )
-        }
+    let started = Instant::now();
+    let auth = authenticate(&headers, &state.config.jwt_secret);
+    let response = match &auth {
+        Ok(claims) => raw_response(&state, &template, &params, &claims.sub).await,
+        Err(_) => unauthorized(),
     };
+    log_request("raw", Some(&template), &auth, &response, started);
+    response
+}
 
-    if let Some(retry_after) = take_rate_limit_slot(&state, &sub) {
+async fn raw_response(
+    state: &AppState,
+    template: &str,
+    params: &HashMap<String, String>,
+    sub: &str,
+) -> Response {
+    if let Some(retry_after) = take_rate_limit_slot(state, sub) {
         return (
             StatusCode::TOO_MANY_REQUESTS,
             [("Retry-After", retry_after.to_string())],
@@ -148,7 +149,7 @@ async fn raw_handler(
             .into_response();
     }
 
-    let query = match parse_query(&template, &params) {
+    let query = match parse_query(template, params) {
         Ok(query) => query,
         Err(message) => return error_response(StatusCode::BAD_REQUEST, &message),
     };
@@ -163,7 +164,7 @@ async fn raw_handler(
     };
 
     if query.template == "samples" {
-        let rows = match query_samples(&state, &query).await {
+        let rows = match query_samples(state, &query).await {
             Ok(rows) => rows,
             Err(error) => {
                 tracing::error!(%error, "samples query failed");
@@ -193,7 +194,7 @@ async fn raw_handler(
             .into_response();
     }
 
-    let series = match run_query(&state, &query).await {
+    let series = match run_query(state, &query).await {
         Ok(series) => series,
         Err(error) => {
             tracing::error!(%error, %template, "upstream query failed");
@@ -234,42 +235,123 @@ fn error_response(status: StatusCode, message: &str) -> Response {
         .into_response()
 }
 
-pub fn verify_token(token: &str, secret: &str) -> Option<String> {
-    let mut parts = token.split('.');
-    let header_part = parts.next()?;
-    let payload_part = parts.next()?;
-    let signature_part = parts.next()?;
-    if parts.next().is_some() {
-        return None;
-    }
+fn unauthorized() -> Response {
+    error_response(
+        StatusCode::UNAUTHORIZED,
+        "invalid, expired, or missing token",
+    )
+}
 
-    let signature = URL_SAFE_NO_PAD.decode(signature_part).ok()?;
-    let mut mac = Hmac::<Sha256>::new_from_slice(secret.as_bytes()).ok()?;
+/// One line per request so Cloud Logging can count calls and distinct tokens
+/// (`sub` + `iat`) per partner. Never logs the token itself.
+fn log_request(
+    route: &str,
+    template: Option<&str>,
+    auth: &Result<Claims, AuthError>,
+    response: &Response,
+    started: Instant,
+) {
+    let claims = auth.as_ref().ok();
+    tracing::info!(
+        route,
+        template,
+        sub = claims.map(|c| c.sub.as_str()),
+        iat = claims.and_then(|c| c.iat),
+        auth_error = auth.as_ref().err().map(AuthError::as_str),
+        status = response.status().as_u16(),
+        latency_ms = started.elapsed().as_micros() as f64 / 1000.0,
+        "request"
+    );
+}
+
+#[derive(Debug, PartialEq)]
+pub struct Claims {
+    pub sub: String,
+    pub iat: Option<u64>,
+}
+
+#[derive(Debug, PartialEq)]
+pub enum AuthError {
+    Missing,
+    Malformed,
+    BadSignature,
+    Expired,
+}
+
+impl AuthError {
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            AuthError::Missing => "missing",
+            AuthError::Malformed => "malformed",
+            AuthError::BadSignature => "bad_signature",
+            AuthError::Expired => "expired",
+        }
+    }
+}
+
+fn authenticate(headers: &HeaderMap, secret: &str) -> Result<Claims, AuthError> {
+    let token = headers
+        .get("authorization")
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| v.strip_prefix("Bearer "))
+        .map(str::trim)
+        .filter(|t| !t.is_empty())
+        .ok_or(AuthError::Missing)?;
+    verify_token(token, secret)
+}
+
+pub fn verify_token(token: &str, secret: &str) -> Result<Claims, AuthError> {
+    use AuthError::{BadSignature, Expired, Malformed};
+
+    let mut parts = token.split('.');
+    let (Some(header_part), Some(payload_part), Some(signature_part), None) =
+        (parts.next(), parts.next(), parts.next(), parts.next())
+    else {
+        return Err(Malformed);
+    };
+
+    let signature = URL_SAFE_NO_PAD
+        .decode(signature_part)
+        .map_err(|_| Malformed)?;
+    let mut mac = Hmac::<Sha256>::new_from_slice(secret.as_bytes()).map_err(|_| Malformed)?;
     mac.update(header_part.as_bytes());
     mac.update(b".");
     mac.update(payload_part.as_bytes());
-    mac.verify_slice(&signature).ok()?;
+    mac.verify_slice(&signature).map_err(|_| BadSignature)?;
 
-    let header: Value = serde_json::from_slice(&URL_SAFE_NO_PAD.decode(header_part).ok()?).ok()?;
-    if header.get("alg")?.as_str()? != "HS256" {
-        return None;
+    let decode = |part: &str| -> Result<Value, AuthError> {
+        let bytes = URL_SAFE_NO_PAD.decode(part).map_err(|_| Malformed)?;
+        serde_json::from_slice(&bytes).map_err(|_| Malformed)
+    };
+    let header = decode(header_part)?;
+    if header.get("alg").and_then(Value::as_str) != Some("HS256") {
+        return Err(Malformed);
     }
 
-    let payload: Value =
-        serde_json::from_slice(&URL_SAFE_NO_PAD.decode(payload_part).ok()?).ok()?;
-    let sub = payload.get("sub")?.as_str()?;
-    if sub.is_empty() {
-        return None;
-    }
-    let exp = payload.get("exp")?.as_f64()?;
+    let payload = decode(payload_part)?;
+    let sub = payload
+        .get("sub")
+        .and_then(Value::as_str)
+        .filter(|s| !s.is_empty())
+        .ok_or(Malformed)?;
+    let exp = payload
+        .get("exp")
+        .and_then(Value::as_f64)
+        .ok_or(Malformed)?;
     let now = SystemTime::now()
         .duration_since(UNIX_EPOCH)
-        .ok()?
+        .map_err(|_| Malformed)?
         .as_secs_f64();
     if exp <= now {
-        return None;
+        return Err(Expired);
     }
-    Some(sub.to_string())
+    Ok(Claims {
+        sub: sub.to_string(),
+        iat: payload
+            .get("iat")
+            .and_then(Value::as_f64)
+            .map(|iat| iat as u64),
+    })
 }
 
 fn take_rate_limit_slot(state: &AppState, sub: &str) -> Option<u64> {
@@ -469,21 +551,18 @@ async fn ingest_handler(
     headers: HeaderMap,
     Json(body): Json<IngestBody>,
 ) -> Response {
-    let token = headers
-        .get("authorization")
-        .and_then(|v| v.to_str().ok())
-        .and_then(|v| v.strip_prefix("Bearer "))
-        .map(str::trim);
-    match token.and_then(|t| verify_token(t, &state.config.jwt_secret)) {
-        Some(sub) if sub == "fleet" => {}
-        Some(_) => return error_response(StatusCode::FORBIDDEN, "ingest requires the fleet token"),
-        None => {
-            return error_response(
-                StatusCode::UNAUTHORIZED,
-                "invalid, expired, or missing token",
-            )
-        }
-    }
+    let started = Instant::now();
+    let auth = authenticate(&headers, &state.config.jwt_secret);
+    let response = match &auth {
+        Ok(claims) if claims.sub == "fleet" => ingest_response(&state, body).await,
+        Ok(_) => error_response(StatusCode::FORBIDDEN, "ingest requires the fleet token"),
+        Err(_) => unauthorized(),
+    };
+    log_request("ingest", None, &auth, &response, started);
+    response
+}
+
+async fn ingest_response(state: &AppState, body: IngestBody) -> Response {
     if body.rows.is_empty() || body.rows.len() > MAX_INGEST_ROWS {
         return error_response(
             StatusCode::BAD_REQUEST,
@@ -507,7 +586,7 @@ async fn ingest_handler(
             return error_response(StatusCode::BAD_REQUEST, "invalid row values");
         }
     }
-    match insert_samples(&state, &body.rows).await {
+    match insert_samples(state, &body.rows).await {
         Ok(()) => (StatusCode::OK, Json(json!({"ok": true}))).into_response(),
         Err(error) => {
             tracing::error!(%error, "sample ingest failed");
@@ -1076,13 +1155,54 @@ mod tests {
 
     #[test]
     fn token_roundtrip_and_rejections() {
-        let token = mint(&json!({"sub": "chainstack", "exp": future_exp()}), "s");
-        assert_eq!(verify_token(&token, "s").as_deref(), Some("chainstack"));
-        assert!(verify_token(&token, "wrong").is_none());
-        assert!(verify_token(&mint(&json!({"sub": "x", "exp": 1.0}), "s"), "s").is_none());
-        assert!(verify_token(&mint(&json!({"exp": future_exp()}), "s"), "s").is_none());
-        assert!(verify_token(&mint(&json!({"sub": "x"}), "s"), "s").is_none());
-        assert!(verify_token("not.a.token", "s").is_none());
+        let token = mint(
+            &json!({"sub": "chainstack", "iat": 1700000000, "exp": future_exp()}),
+            "s",
+        );
+        assert_eq!(
+            verify_token(&token, "s"),
+            Ok(Claims {
+                sub: "chainstack".to_string(),
+                iat: Some(1700000000)
+            })
+        );
+        assert_eq!(
+            verify_token(&mint(&json!({"sub": "x", "exp": future_exp()}), "s"), "s")
+                .unwrap()
+                .iat,
+            None
+        );
+        assert_eq!(verify_token(&token, "wrong"), Err(AuthError::BadSignature));
+        let expired = mint(&json!({"sub": "x", "exp": 1.0}), "s");
+        assert_eq!(verify_token(&expired, "s"), Err(AuthError::Expired));
+        assert_eq!(
+            verify_token(&expired, "wrong"),
+            Err(AuthError::BadSignature)
+        );
+        assert_eq!(
+            verify_token(&mint(&json!({"exp": future_exp()}), "s"), "s"),
+            Err(AuthError::Malformed)
+        );
+        assert_eq!(
+            verify_token(&mint(&json!({"sub": "x"}), "s"), "s"),
+            Err(AuthError::Malformed)
+        );
+        assert_eq!(verify_token("not.a.token", "s"), Err(AuthError::Malformed));
+        assert_eq!(verify_token("a.b", "s"), Err(AuthError::Malformed));
+    }
+
+    #[test]
+    fn authenticate_reports_missing_header() {
+        let secret = "s";
+        let mut headers = HeaderMap::new();
+        assert_eq!(authenticate(&headers, secret), Err(AuthError::Missing));
+        headers.insert("authorization", "Basic abc".parse().unwrap());
+        assert_eq!(authenticate(&headers, secret), Err(AuthError::Missing));
+        headers.insert("authorization", "Bearer ".parse().unwrap());
+        assert_eq!(authenticate(&headers, secret), Err(AuthError::Missing));
+        let token = mint(&json!({"sub": "helius", "exp": future_exp()}), secret);
+        headers.insert("authorization", format!("Bearer {token}").parse().unwrap());
+        assert_eq!(authenticate(&headers, secret).unwrap().sub, "helius");
     }
 
     #[test]
