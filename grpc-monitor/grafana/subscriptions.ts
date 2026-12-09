@@ -3,12 +3,17 @@ import { activity, withRollups } from './rollups.js';
 // Keep configuration selection independent of provider selection so every panel
 // compares the same subscriptions. Resolve automatic mode on every refresh.
 export const dataTypeScope = `(\${data_type:sqlstring} = '__all' OR data_type = \${data_type:sqlstring})`;
-// One canonical all-status slot stream is used in either commitment view.
-// Exclude historical finalized-labelled duplicates from metrics and history.
-export const commitmentScope = `((data_type = 'slot' AND commitment = 'processed')
+// Slot events are classified into processed (shred/execution lifecycle) vs
+// finalized (Confirmed and Finalized consensus statuses) when stored.
+export const commitmentScope = `commitment = \${commitment:sqlstring}`;
+// Slots still use one physical gRPC subscription, so connection and health
+// rows remain stored under commitment = 'processed' in either view.
+export const connectionCommitmentScope = `((data_type = 'slot' AND commitment = 'processed')
  OR (data_type != 'slot' AND commitment = \${commitment:sqlstring}))`;
 export const streamScope = `region = \${region:sqlstring} AND cloud_provider = \${cloud_provider:sqlstring}
  AND ${dataTypeScope} AND ${commitmentScope}`;
+export const connectionStreamScope = `region = \${region:sqlstring} AND cloud_provider = \${cloud_provider:sqlstring}
+ AND ${dataTypeScope} AND ${connectionCommitmentScope}`;
 
 // Connection history covers an outage even when no event was delivered in range.
 // Match the downtime query's lookback, and never select a future configuration.
@@ -30,15 +35,19 @@ export function latestWithConnections(observed: string, filter: string, keys = '
 
 // Observations come from committed summaries plus raw rows for unsummarized minutes.
 const observed = activity(streamScope);
-const latestSubscriptions = latestWithConnections(observed, streamScope);
+const latestSubscriptions = latestWithConnections(observed, connectionStreamScope);
 
-export const subscriptionScope = `${streamScope}
- AND (
+const subscriptionSelection = `(
    ((\${data_type:sqlstring} = '__all' OR \${subscription_id:sqlstring} = '__latest')
      AND (data_type, subscription_id) IN (${latestSubscriptions}))
    OR (\${data_type:sqlstring} != '__all' AND \${subscription_id:sqlstring} != '__latest'
      AND subscription_id = \${subscription_id:sqlstring})
  )`;
+
+export const subscriptionScope = `${streamScope}
+ AND ${subscriptionSelection}`;
+export const connectionSubscriptionScope = `${connectionStreamScope}
+ AND ${subscriptionSelection}`;
 
 const configurations = `WITH observed AS (
  SELECT subscription_id, data_type, min(first_seen) AS first_seen, max(last_seen) AS last_seen
@@ -54,7 +63,9 @@ const configurations = `WITH observed AS (
  extract(metadata.filters, ';window=([^;]+)') AS window_setting,
  replaceAll(replaceRegexpAll(extract(metadata.filters, ';providers=([^;]+)'), '@[0-9a-f]+', ''), ',', ', ') AS provider_names,
  concat(multiIf(empty(metadata.filters), concat('Configuration ', substring(observed.subscription_id, 1, 8)),
-   observed.data_type = 'slot', 'Slot updates (all statuses)',
+   observed.data_type = 'slot', if(position(metadata.filters, ';slot_commitment=split') > 0,
+     if(\${commitment:sqlstring} = 'finalized', 'Slot updates (confirmed & finalized)', 'Slot updates (processed lifecycle)'),
+     'Slot updates (all statuses)'),
    concat(if(observed.data_type = 'account', 'Account owner: ', 'Transactions include: '),
      if(empty(addresses), 'all', arrayStringConcat(arrayMap(address ->
        concat(substring(address, 1, 6), '…', substring(address, -4)), arraySlice(addresses, 1, 3)), ', ')),
@@ -82,5 +93,5 @@ export const subscriptionDetails = withRollups(configurations + `
 // Providers with observations or connection history for the selected streams.
 export const providerOptions = withRollups(`SELECT DISTINCT provider FROM (
  SELECT provider FROM (${observed})
- UNION ALL SELECT provider FROM (${connectionActivity(streamScope)})
+ UNION ALL SELECT provider FROM (${connectionActivity(connectionStreamScope)})
 ) ORDER BY provider`);

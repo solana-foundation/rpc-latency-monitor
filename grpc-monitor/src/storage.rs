@@ -391,11 +391,12 @@ impl Context {
         if (record.outcome == model::Outcome::OnTime) != record.lag_ns.is_some() {
             return Err("on-time requires lag; missed and forked require NULL lag".into());
         }
+        let commitment = record.key.storage_commitment(record.stream);
         Ok(LagRow {
             event_id: stored_event_id(record.stream, &record.key),
             slot: record.key.slot(),
             data_type: record.stream.data_type.as_str().into(),
-            commitment: record.stream.commitment.as_str().into(),
+            commitment: commitment.as_str().into(),
             cloud_provider: self.cloud_provider.clone(),
             region: self.region.clone(),
             subscription_id: self.subscription(record.stream)?,
@@ -612,13 +613,20 @@ pub async fn write(
     let mut metadata = Vec::new();
     let registered_utc = utc(SystemTime::now());
     for (stream, version) in StreamKind::ALL.into_iter().zip(&ctx.versions) {
-        metadata.push(VersionRow {
-            subscription_id: version.id.clone(),
-            data_type: stream.data_type.as_str().into(),
-            commitment: stream.commitment.as_str().into(),
-            filters: version.filters.clone(),
-            registered_utc,
-        });
+        let commitments: &[model::Commitment] = if stream.data_type == DataType::Slot {
+            &model::Commitment::ALL
+        } else {
+            std::slice::from_ref(&stream.commitment)
+        };
+        for commitment in commitments {
+            metadata.push(VersionRow {
+                subscription_id: version.id.clone(),
+                data_type: stream.data_type.as_str().into(),
+                commitment: commitment.as_str().into(),
+                filters: version.filters.clone(),
+                registered_utc,
+            });
+        }
     }
     insert_rows(&client, "benchmark_subscription_versions", &metadata)
         .await
@@ -1037,5 +1045,63 @@ mod tests {
                 lag_ns: Some(0)
             })
             .is_err());
+    }
+
+    #[test]
+    fn slot_lag_rows_split_commitment_by_status_while_connections_stay_processed() {
+        use yellowstone_grpc_proto::geyser::SlotStatus;
+
+        let ctx = Context {
+            cloud_provider: "example-cloud".into(),
+            region: "us-east".into(),
+            providers: vec!["a".into()],
+            versions: std::array::from_fn(|i| SubscriptionVersion {
+                id: format!("id-{i}"),
+                filters: "[]".into(),
+            }),
+        };
+        let slot_stream = stream(DataType::Slot);
+        let first_utc = SystemTime::UNIX_EPOCH + Duration::from_secs(1);
+
+        for (status, expected) in [
+            (SlotStatus::SlotFirstShredReceived, "processed"),
+            (SlotStatus::SlotCreatedBank, "processed"),
+            (SlotStatus::SlotCompleted, "processed"),
+            (SlotStatus::SlotProcessed, "processed"),
+            (SlotStatus::SlotDead, "processed"),
+            (SlotStatus::SlotConfirmed, "finalized"),
+            (SlotStatus::SlotFinalized, "finalized"),
+        ] {
+            let row = ctx
+                .lag(&model::LagRecord {
+                    message_bytes: None,
+                    stream: slot_stream,
+                    key: EventKey::Slot {
+                        slot: 42,
+                        status: status as i32,
+                    },
+                    first_utc,
+                    provider: 0,
+                    outcome: model::Outcome::OnTime,
+                    lag_ns: Some(10),
+                })
+                .unwrap();
+            assert_eq!(row.data_type, "slot");
+            assert_eq!(row.commitment, expected, "{status:?}");
+            assert_eq!(row.subscription_id, "id-4");
+        }
+
+        let conn = ctx
+            .connection(&model::ConnectionRecord {
+                stream: slot_stream,
+                provider: 0,
+                utc: first_utc,
+                connected: true,
+                reason: "subscribed".into(),
+            })
+            .unwrap();
+        assert_eq!(conn.data_type, "slot");
+        assert_eq!(conn.commitment, "processed");
+        assert_eq!(conn.subscription_id, "id-4");
     }
 }

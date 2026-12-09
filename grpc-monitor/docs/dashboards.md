@@ -2,7 +2,7 @@
 
 Three dashboards are defined with the **Grafana Foundation SDK**, sharing builders in [`grafana/shared.ts`](../grafana/shared.ts) and ClickHouse SQL in [`grafana/queries.ts`](../grafana/queries.ts).
 
-The **Commitment** selector applies to accounts and transactions. Slots always use the single stream containing all statuses, stored under `processed`, in either view. Retired slot duplicates stored under `finalized` are excluded from metrics, downtime and configuration history so they cannot be counted twice.
+The **Commitment** selector applies to accounts, transactions and slots. Slots still come from one physical subscription per provider, but `Confirmed` and `Finalized` slot statuses are stored under `finalized` while shred/execution statuses (`FirstShredReceived`, `CreatedBank`, `Completed`, `Processed`, `Dead`) are stored under `processed`. Connection and downtime reporting for the shared slot stream reads from its single `processed` connection history in either commitment view.
 
 **Definitions used across dashboards:**
 
