@@ -5,7 +5,13 @@ import { activity, withRollups } from './rollups.js';
 export const dataTypeScope = `(\${data_type:sqlstring} = '__all' OR data_type = \${data_type:sqlstring})`;
 // Slot events are classified into processed (shred/execution lifecycle) vs
 // finalized (Confirmed and Finalized consensus statuses) when stored.
-export const commitmentScope = `commitment = \${commitment:sqlstring}`;
+// Keep retired all-status slot duplicates stored under finalized excluded by
+// admitting finalized slot rows only for split-commitment subscriptions.
+const splitSlotSubscriptions = `SELECT DISTINCT subscription_id FROM benchmark_subscription_versions
+ WHERE data_type = 'slot' AND position(filters, ';slot_commitment=split') > 0`;
+export const commitmentScope = `(commitment = \${commitment:sqlstring}
+ AND (data_type != 'slot' OR commitment != 'finalized'
+   OR subscription_id IN (${splitSlotSubscriptions})))`;
 // Slots still use one physical gRPC subscription, so connection and health
 // rows remain stored under commitment = 'processed' in either view.
 export const connectionCommitmentScope = `((data_type = 'slot' AND commitment = 'processed')
