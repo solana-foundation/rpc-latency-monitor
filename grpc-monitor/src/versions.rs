@@ -49,6 +49,9 @@ pub fn subscription_versions(
         if kind.data_type == DataType::Account {
             hash.update(b"account-key-v2:slot,pubkey,txn_signature\0");
         }
+        if kind.data_type == DataType::Slot {
+            hash.update(b"slot-commitment-split-v1:confirmed,finalized->finalized\0");
+        }
         hash.update(&validation.slot_buffer.to_be_bytes());
         for duration in [
             validation.poll_interval,
@@ -81,7 +84,10 @@ pub fn subscription_versions(
                     Some(false) => "false",
                 }
             ),
-            DataType::Slot => "slots.filter_by_commitment=false;interslot_updates=true".into(),
+            DataType::Slot => {
+                "slots.filter_by_commitment=false;interslot_updates=true;slot_commitment=split"
+                    .into()
+            }
         };
         SubscriptionVersion {
             id: hash.finalize().to_hex().to_string(),
@@ -136,6 +142,9 @@ mod tests {
                 assert!(version.filters.contains(
                     ";nonempty_txn_signature=true;account_key=slot,pubkey,txn_signature"
                 ));
+            } else if index == 4 {
+                assert_ne!(version.id, previous[index]);
+                assert!(version.filters.contains(";slot_commitment=split"));
             } else {
                 assert_eq!(version.id, previous[index]);
             }

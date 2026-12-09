@@ -3,6 +3,7 @@
 
 use std::time::SystemTime;
 use tokio::time::Instant;
+use yellowstone_grpc_proto::geyser::SlotStatus;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum DataType {
@@ -109,6 +110,20 @@ impl EventKey {
             Self::Account { slot, .. }
             | Self::Transaction { slot, .. }
             | Self::Slot { slot, .. } => *slot,
+        }
+    }
+
+    /// Commitment bucket under which lag measurements for this event are stored.
+    /// The single slot stream emits every lifecycle status: vote-driven
+    /// consensus updates (`SlotConfirmed`, `SlotFinalized`) belong under
+    /// `Finalized`, while shred/execution statuses stay under `Processed`.
+    pub fn storage_commitment(&self, stream: StreamKind) -> Commitment {
+        match self {
+            Self::Slot { status, .. } => match SlotStatus::try_from(*status) {
+                Ok(SlotStatus::SlotConfirmed | SlotStatus::SlotFinalized) => Commitment::Finalized,
+                _ => Commitment::Processed,
+            },
+            _ => stream.commitment,
         }
     }
 }

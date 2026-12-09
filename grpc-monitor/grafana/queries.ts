@@ -4,7 +4,12 @@
 // (retained six hours) and one over committed minute summaries. `route` picks one
 // on every refresh from the time range and bucket size; `exactQueries` exposes the
 // exact forms so the SQL tests can check that both agree.
-import { dataTypeScope, commitmentScope, subscriptionScope as scope } from './subscriptions.js';
+import {
+  dataTypeScope,
+  commitmentScope,
+  connectionSubscriptionScope as connectionScope,
+  subscriptionScope as scope,
+} from './subscriptions.js';
 import { activity, completeRawMinutes, states, withRollups } from './rollups.js';
 
 const displayProviders = '$__conditionalAll(provider IN (${provider:sqlstring}), $provider)';
@@ -210,7 +215,7 @@ function connectionEvents(providers: string, connected: boolean): string {
   return `SELECT event_utc AS time,
  concat(if(\${data_type:sqlstring} = '__all', concat(provider, ' / ', data_type), provider), ': ', if(connected, 'connected', 'disconnected'), ' — ', reason) AS text,
  concat(provider, ',', data_type, ',', if(connected, 'connected', 'disconnected')) AS tags
- FROM benchmark_connection_events WHERE ${scope}
+ FROM benchmark_connection_events WHERE ${connectionScope}
  AND $__timeFilter_ms(event_utc)
  AND ${providers}
  AND connected = ${connected} ORDER BY event_utc`;
@@ -259,7 +264,7 @@ export function downtime(keys: string, where: string): string {
 }
 
 function providerDowntimeRows(providers: string): string {
-  return downtime('provider', `${scope}
+  return downtime('provider', `${connectionScope}
    AND ${providers}`) + ' ORDER BY provider';
 }
 

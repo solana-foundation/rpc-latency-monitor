@@ -100,24 +100,47 @@ transaction_accounts = SETUP.replace("('ac-new','account','processed','[]'",
 account_labels = {row['configuration'] for row in run('subscriptionDetails', setup=transaction_accounts) if row['stream'] == 'account'}
 assert account_labels == {'Account owner: all', 'Account owner: all · per transaction · window 5s'}, account_labels
 
-# Slots have one all-status stream, stored under processed. Both commitment views
-# use it, and retired finalized-labelled duplicates cannot change metrics or health.
-duplicate_slots = SETUP + """
+# Retired all-status slot duplicates stored under finalized (without
+# slot_commitment=split) must stay excluded from metrics, history and downtime,
+# while new split slot subscriptions report finalized slot metrics and share
+# their processed connection history.
+retired_duplicate_slots = SETUP + """
 INSERT INTO benchmark_event_lags VALUES
- ('FRA2','example-cloud','sl-duplicate','slot','finalized','duplicate','A','2026-10-08 00:00:20','on_time',0,NULL),
- ('FRA2','example-cloud','sl-duplicate','slot','finalized','duplicate','B','2026-10-08 00:00:20','missed',NULL,NULL);
+ ('FRA2','example-cloud','sl-duplicate','slot','finalized','duplicate','A','2026-10-08 00:00:25','on_time',0,NULL),
+ ('FRA2','example-cloud','sl-duplicate','slot','finalized','duplicate','B','2026-10-08 00:00:25','missed',NULL,NULL);
 INSERT INTO benchmark_subscription_versions VALUES
  ('sl-duplicate','slot','finalized','[]','2026-10-08 00:00:00');
 INSERT INTO benchmark_connection_events VALUES
  ('FRA2','example-cloud','sl-duplicate','slot','finalized','A','2026-10-08 00:00:10',false,'stream EOF'),
  ('FRA2','example-cloud','sl-duplicate','slot','finalized','A','2026-10-08 00:00:30',true,'subscribed');
 """
-for key in ['providerMetricsTrend', 'providerWinSummary', 'pairSummary', 'subscriptionDetails', 'providerDowntime']:
-    expected = run(key, stream='slot')
-    assert expected, key
-    assert run(key, stream='slot', commitment='finalized', setup=duplicate_slots) == expected, key
+assert run('providerLagSummaries', stream='slot', commitment='finalized', setup=retired_duplicate_slots) == []
+assert run('subscriptionDetails', stream='slot', commitment='finalized', setup=retired_duplicate_slots) == []
 for key in ['providerMetricsTrend', 'pairSummary', 'locationWinRates', 'providerDowntime']:
-    assert run(key, commitment='finalized', setup=duplicate_slots) == run(key, commitment='finalized'), key
+    assert run(key, commitment='finalized', setup=retired_duplicate_slots) == run(key, commitment='finalized'), key
+
+split_slots = retired_duplicate_slots + """
+INSERT INTO benchmark_event_lags VALUES
+ ('FRA2','example-cloud','sl-split','slot','processed','slot-proc','A','2026-10-08 00:00:20','on_time',0,NULL),
+ ('FRA2','example-cloud','sl-split','slot','processed','slot-proc','B','2026-10-08 00:00:20','on_time',5000000,NULL),
+ ('FRA2','example-cloud','sl-split','slot','finalized','slot-fin','A','2026-10-08 00:00:20','on_time',150000000,NULL),
+ ('FRA2','example-cloud','sl-split','slot','finalized','slot-fin','B','2026-10-08 00:00:20','on_time',0,NULL);
+INSERT INTO benchmark_subscription_versions VALUES
+ ('sl-split','slot','processed','slot;commitment=processed;window=5s;slots.filter_by_commitment=false;interslot_updates=true;slot_commitment=split','2026-10-08 00:00:00'),
+ ('sl-split','slot','finalized','slot;commitment=processed;window=5s;slots.filter_by_commitment=false;interslot_updates=true;slot_commitment=split','2026-10-08 00:00:00');
+INSERT INTO benchmark_connection_events VALUES
+ ('FRA2','example-cloud','sl-split','slot','processed','A','2026-10-08 00:00:10',false,'stream EOF'),
+ ('FRA2','example-cloud','sl-split','slot','processed','A','2026-10-08 00:00:30',true,'subscribed');
+"""
+assert values('providerLagSummaries', 'p50_lag_ms', stream='slot', commitment='processed', setup=split_slots) == {'A': 0, 'B': 5}
+assert values('providerLagSummaries', 'p50_lag_ms', stream='slot', commitment='finalized', setup=split_slots) == {'A': 150, 'B': 0}
+assert {row['configuration'] for row in run('subscriptionDetails', stream='slot', commitment='processed', setup=split_slots)} == {
+    'Slot updates (all statuses)', 'Slot updates (processed lifecycle) · window 5s'
+}
+assert {row['configuration'] for row in run('subscriptionDetails', stream='slot', commitment='finalized', setup=split_slots)} == {
+    'Slot updates (confirmed & finalized) · window 5s'
+}
+assert values('providerDowntime', 'disconnected_seconds', stream='slot', commitment='finalized', setup=split_slots) == {'A': 20, 'B': 0}
 
 # Time ranges without observations produce no selected subscription or false wins.
 assert run('providerLagSummaries', setup='') == run('providerWinSummary', setup='') == []
