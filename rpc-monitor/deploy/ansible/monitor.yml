@@ -1,0 +1,7 @@
+- name: Deploy rpc-latency-monitor to bare-metal hosts
+  # Latitude is out of the fleet: its hosts are treated as compromised (2026-12-08)
+  # and must never receive secrets again.
+  hosts: tsw
+  gather_facts: true
+  roles:
+    - monitor

@@ -1,0 +1,724 @@
+{
+  "title": "RPC Monitor Hosts",
+  "uid": "rpc-latency-monitor-hosts",
+  "schemaVersion": 39,
+  "editable": true,
+  "tags": [
+    "solana",
+    "rpc",
+    "latency",
+    "hosts"
+  ],
+  "time": {
+    "from": "now-6h",
+    "to": "now"
+  },
+  "refresh": "1m",
+  "description": "CPU, memory, disk and network of every VM that runs rpc-latency-monitor (Alloy prometheus.exporter.unix, job=rpc-latency-monitor-node). Use it to rule out a starved vantage point before blaming a provider.",
+  "links": [
+    {
+      "title": "RPC Latency Monitor",
+      "type": "dashboards",
+      "tags": [
+        "latency"
+      ],
+      "asDropdown": false,
+      "includeVars": true,
+      "keepTime": true
+    }
+  ],
+  "templating": {
+    "list": [
+      {
+        "name": "infra",
+        "type": "custom",
+        "query": "Teraswitch : tsw, Latitude : latitude, AWS : aws, GCP : gcp",
+        "includeAll": true,
+        "multi": false,
+        "allValue": ".*",
+        "current": {
+          "text": "All",
+          "value": "$__all"
+        }
+      },
+      {
+        "name": "region",
+        "type": "query",
+        "label": "region",
+        "datasource": {
+          "type": "prometheus",
+          "uid": "rpc-latency-prom"
+        },
+        "query": "label_values(up{job=\"rpc-latency-monitor-node\", infra=~\"$infra\"}, region)",
+        "refresh": 2,
+        "includeAll": true,
+        "multi": true,
+        "current": {
+          "text": "All",
+          "value": "$__all"
+        },
+        "sort": 1
+      },
+      {
+        "name": "host",
+        "type": "query",
+        "label": "host",
+        "datasource": {
+          "type": "prometheus",
+          "uid": "rpc-latency-prom"
+        },
+        "query": "label_values(up{job=\"rpc-latency-monitor-node\", infra=~\"$infra\", region=~\"$region\"}, host)",
+        "refresh": 2,
+        "includeAll": true,
+        "multi": true,
+        "current": {
+          "text": "All",
+          "value": "$__all"
+        },
+        "sort": 1
+      }
+    ]
+  },
+  "panels": [
+    {
+      "id": 1,
+      "type": "stat",
+      "title": "Hosts reporting",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "rpc-latency-prom"
+      },
+      "gridPos": {
+        "h": 4,
+        "w": 6,
+        "x": 0,
+        "y": 0
+      },
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ]
+        }
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none"
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "rpc-latency-prom"
+          },
+          "expr": "count(up{infra=~\"$infra\", region=~\"$region\", host=~\"$host\", job=\"rpc-latency-monitor-node\"} == 1)",
+          "legendFormat": "up"
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "type": "table",
+      "title": "Host status",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "rpc-latency-prom"
+      },
+      "gridPos": {
+        "h": 12,
+        "w": 18,
+        "x": 6,
+        "y": 0
+      },
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "CPU busy"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "percent"
+              },
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "gauge"
+                }
+              },
+              {
+                "id": "min",
+                "value": 0
+              },
+              {
+                "id": "max",
+                "value": 100
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Memory used"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "percent"
+              },
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "gauge"
+                }
+              },
+              {
+                "id": "min",
+                "value": 0
+              },
+              {
+                "id": "max",
+                "value": 100
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Root FS used"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "percent"
+              },
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "gauge"
+                }
+              },
+              {
+                "id": "min",
+                "value": 0
+              },
+              {
+                "id": "max",
+                "value": 100
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Load (1m) / core"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "none"
+              },
+              {
+                "id": "decimals",
+                "value": 2
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "sortBy": [
+          {
+            "displayName": "CPU busy",
+            "desc": true
+          }
+        ]
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "rpc-latency-prom"
+          },
+          "format": "table",
+          "instant": true,
+          "expr": "100 * (1 - avg by (infra, region, host) (rate(node_cpu_seconds_total{infra=~\"$infra\", region=~\"$region\", host=~\"$host\", job=\"rpc-latency-monitor-node\", mode=\"idle\"}[5m])))"
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "rpc-latency-prom"
+          },
+          "format": "table",
+          "instant": true,
+          "expr": "100 * (1 - node_memory_MemAvailable_bytes{infra=~\"$infra\", region=~\"$region\", host=~\"$host\", job=\"rpc-latency-monitor-node\"} / node_memory_MemTotal_bytes{infra=~\"$infra\", region=~\"$region\", host=~\"$host\", job=\"rpc-latency-monitor-node\"})"
+        },
+        {
+          "refId": "C",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "rpc-latency-prom"
+          },
+          "format": "table",
+          "instant": true,
+          "expr": "100 * (1 - node_filesystem_avail_bytes{infra=~\"$infra\", region=~\"$region\", host=~\"$host\", job=\"rpc-latency-monitor-node\", mountpoint=\"/\"} / node_filesystem_size_bytes{infra=~\"$infra\", region=~\"$region\", host=~\"$host\", job=\"rpc-latency-monitor-node\", mountpoint=\"/\"})"
+        },
+        {
+          "refId": "D",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "rpc-latency-prom"
+          },
+          "format": "table",
+          "instant": true,
+          "expr": "node_load1{infra=~\"$infra\", region=~\"$region\", host=~\"$host\", job=\"rpc-latency-monitor-node\"} / on (infra, region, host) count by (infra, region, host) (node_cpu_seconds_total{infra=~\"$infra\", region=~\"$region\", host=~\"$host\", job=\"rpc-latency-monitor-node\", mode=\"idle\"})"
+        }
+      ],
+      "transformations": [
+        {
+          "id": "merge",
+          "options": {}
+        },
+        {
+          "id": "organize",
+          "options": {
+            "excludeByName": {
+              "Time": true,
+              "job": true,
+              "instance": true,
+              "__name__": true,
+              "device": true,
+              "fstype": true,
+              "mountpoint": true
+            },
+            "renameByName": {
+              "Value #A": "CPU busy",
+              "Value #B": "Memory used",
+              "Value #C": "Root FS used",
+              "Value #D": "Load (1m) / core"
+            },
+            "indexByName": {
+              "infra": 0,
+              "region": 1,
+              "host": 2,
+              "Value #A": 3,
+              "Value #B": 4,
+              "Value #D": 5,
+              "Value #C": 6
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "type": "timeseries",
+      "title": "CPU busy",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "rpc-latency-prom"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent",
+          "min": 0,
+          "max": 100
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "right",
+          "calcs": [
+            "mean",
+            "max",
+            "lastNotNull"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "rpc-latency-prom"
+          },
+          "expr": "100 * (1 - avg by (infra, region, host) (rate(node_cpu_seconds_total{infra=~\"$infra\", region=~\"$region\", host=~\"$host\", job=\"rpc-latency-monitor-node\", mode=\"idle\"}[$__rate_interval])))",
+          "legendFormat": "{{host}} ({{region}})"
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "type": "timeseries",
+      "title": "Memory used",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "rpc-latency-prom"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent",
+          "min": 0,
+          "max": 100
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "right",
+          "calcs": [
+            "mean",
+            "max",
+            "lastNotNull"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "rpc-latency-prom"
+          },
+          "expr": "100 * (1 - node_memory_MemAvailable_bytes{infra=~\"$infra\", region=~\"$region\", host=~\"$host\", job=\"rpc-latency-monitor-node\"} / node_memory_MemTotal_bytes{infra=~\"$infra\", region=~\"$region\", host=~\"$host\", job=\"rpc-latency-monitor-node\"})",
+          "legendFormat": "{{host}} ({{region}})"
+        }
+      ]
+    },
+    {
+      "id": 5,
+      "type": "timeseries",
+      "title": "Load average (1m) per core",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "rpc-latency-prom"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 16
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "right",
+          "calcs": [
+            "mean",
+            "max",
+            "lastNotNull"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "rpc-latency-prom"
+          },
+          "expr": "node_load1{infra=~\"$infra\", region=~\"$region\", host=~\"$host\", job=\"rpc-latency-monitor-node\"} / on (infra, region, host) count by (infra, region, host) (node_cpu_seconds_total{infra=~\"$infra\", region=~\"$region\", host=~\"$host\", job=\"rpc-latency-monitor-node\", mode=\"idle\"})",
+          "legendFormat": "{{host}} ({{region}})"
+        }
+      ]
+    },
+    {
+      "id": 6,
+      "type": "timeseries",
+      "title": "Root filesystem used",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "rpc-latency-prom"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 16
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent",
+          "min": 0,
+          "max": 100
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "right",
+          "calcs": [
+            "mean",
+            "max",
+            "lastNotNull"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "rpc-latency-prom"
+          },
+          "expr": "100 * (1 - node_filesystem_avail_bytes{infra=~\"$infra\", region=~\"$region\", host=~\"$host\", job=\"rpc-latency-monitor-node\", mountpoint=\"/\"} / node_filesystem_size_bytes{infra=~\"$infra\", region=~\"$region\", host=~\"$host\", job=\"rpc-latency-monitor-node\", mountpoint=\"/\"})",
+          "legendFormat": "{{host}} ({{region}})"
+        }
+      ]
+    },
+    {
+      "id": 7,
+      "type": "timeseries",
+      "title": "Network throughput",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "rpc-latency-prom"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 24
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "bps"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "right",
+          "calcs": [
+            "mean",
+            "max",
+            "lastNotNull"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "rpc-latency-prom"
+          },
+          "expr": "sum by (infra, region, host) (rate(node_network_receive_bytes_total{infra=~\"$infra\", region=~\"$region\", host=~\"$host\", job=\"rpc-latency-monitor-node\"}[$__rate_interval])) * 8",
+          "legendFormat": "rx {{host}} ({{region}})"
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "rpc-latency-prom"
+          },
+          "expr": "-sum by (infra, region, host) (rate(node_network_transmit_bytes_total{infra=~\"$infra\", region=~\"$region\", host=~\"$host\", job=\"rpc-latency-monitor-node\"}[$__rate_interval])) * 8",
+          "legendFormat": "tx {{host}} ({{region}})"
+        }
+      ]
+    },
+    {
+      "id": 8,
+      "type": "timeseries",
+      "title": "TCP connections (established)",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "rpc-latency-prom"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 24
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "right",
+          "calcs": [
+            "mean",
+            "max",
+            "lastNotNull"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "rpc-latency-prom"
+          },
+          "expr": "node_netstat_Tcp_CurrEstab{infra=~\"$infra\", region=~\"$region\", host=~\"$host\", job=\"rpc-latency-monitor-node\"}",
+          "legendFormat": "{{host}} ({{region}})"
+        }
+      ]
+    },
+    {
+      "id": 9,
+      "type": "timeseries",
+      "title": "Disk I/O",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "rpc-latency-prom"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 32
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "Bps"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "right",
+          "calcs": [
+            "mean",
+            "max",
+            "lastNotNull"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "rpc-latency-prom"
+          },
+          "expr": "sum by (infra, region, host) (rate(node_disk_read_bytes_total{infra=~\"$infra\", region=~\"$region\", host=~\"$host\", job=\"rpc-latency-monitor-node\"}[$__rate_interval]))",
+          "legendFormat": "read {{host}} ({{region}})"
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "rpc-latency-prom"
+          },
+          "expr": "-sum by (infra, region, host) (rate(node_disk_written_bytes_total{infra=~\"$infra\", region=~\"$region\", host=~\"$host\", job=\"rpc-latency-monitor-node\"}[$__rate_interval]))",
+          "legendFormat": "write {{host}} ({{region}})"
+        }
+      ]
+    },
+    {
+      "id": 10,
+      "type": "timeseries",
+      "title": "Swap used",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "rpc-latency-prom"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 32
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "bytes"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "right",
+          "calcs": [
+            "mean",
+            "max",
+            "lastNotNull"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "rpc-latency-prom"
+          },
+          "expr": "node_memory_SwapTotal_bytes{infra=~\"$infra\", region=~\"$region\", host=~\"$host\", job=\"rpc-latency-monitor-node\"} - node_memory_SwapFree_bytes{infra=~\"$infra\", region=~\"$region\", host=~\"$host\", job=\"rpc-latency-monitor-node\"}",
+          "legendFormat": "{{host}} ({{region}})"
+        }
+      ]
+    }
+  ]
+}

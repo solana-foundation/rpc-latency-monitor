@@ -1,0 +1,264 @@
+- name: Assert grpc_bench_ref is an immutable commit sha
+  ansible.builtin.assert:
+    that:
+      - grpc_bench_ref is match('^[0-9a-f]{40}$')
+    fail_msg: "grpc_bench_ref must be a full 40-char commit sha, got {{ grpc_bench_ref }}"
+    quiet: true
+
+# codeload serves commits from anywhere in the fork network, so a fork-only sha
+# would otherwise build. Only deploy what has landed on the foundation's main.
+- name: Verify grpc_bench_ref is on {{ grpc_bench_repo }} main
+  ansible.builtin.uri:
+    url: "https://api.github.com/repos/{{ grpc_bench_repo }}/compare/{{ grpc_bench_ref }}...main"
+    headers:
+      Accept: application/vnd.github+json
+    return_content: true
+  register: grpc_bench_compare
+  retries: 3
+  delay: 5
+  until: grpc_bench_compare is succeeded
+  failed_when: >-
+    grpc_bench_compare.status != 200
+    or grpc_bench_compare.json.status not in ['ahead', 'identical']
+  delegate_to: localhost
+  run_once: true
+  become: false
+
+- name: Download benchmark source tarball at the pinned ref
+  ansible.builtin.get_url:
+    url: "{{ grpc_bench_tarball_url }}"
+    dest: "/tmp/grpc-bench-{{ grpc_bench_ref }}.tar.gz"
+    mode: "0644"
+  register: grpc_bench_tarball
+  retries: 5
+  delay: 10
+  until: grpc_bench_tarball is succeeded
+
+- name: Remove the pre-monorepo benchmark source dir
+  ansible.builtin.file:
+    path: "{{ grpc_bench_legacy_src_dir }}"
+    state: absent
+
+- name: Ensure benchmark source dir exists
+  ansible.builtin.file:
+    path: "{{ grpc_bench_src_dir }}"
+    state: directory
+    mode: "0755"
+
+- name: Clear previous benchmark source, keeping the cargo target cache
+  ansible.builtin.shell: >
+    find {{ grpc_bench_src_dir }} -mindepth 1 -maxdepth 1 ! -name target -exec rm -rf {} +
+  changed_when: true
+
+- name: Unpack benchmark source
+  ansible.builtin.unarchive:
+    src: "/tmp/grpc-bench-{{ grpc_bench_ref }}.tar.gz"
+    dest: "{{ grpc_bench_src_dir }}"
+    remote_src: true
+    extra_opts: ["--strip-components=1"]
+
+# Same lock as the monitor role's build: the two roll out independently, and a
+# host should never compile both at once while its monitors are measuring.
+- name: Build benchmark (release, locked)
+  ansible.builtin.shell: |
+    source ~/.cargo/env && flock {{ ansible_user_dir }}/.cargo-build.lock \
+      cargo build --release --locked -p solana-streaming-benchmark
+  args:
+    chdir: "{{ grpc_bench_src_dir }}"
+    executable: /bin/bash
+  register: grpc_bench_build
+  changed_when: "'Compiling' in grpc_bench_build.stderr"
+
+- name: Benchmark state dir (pending-write recovery metadata; must persist)
+  ansible.builtin.file:
+    path: "{{ grpc_bench_state_dir }}"
+    state: directory
+    owner: "{{ run_user }}"
+    group: "{{ run_user }}"
+    mode: "0750"
+  become: true
+
+- name: Download benchmark secrets
+  ansible.builtin.command: doppler secrets download --no-file --format json
+  environment:
+    DOPPLER_TOKEN: "{{ doppler_token }}"
+    DOPPLER_PROJECT: rpc-latency-monitor
+    DOPPLER_CONFIG: prd
+  register: grpc_bench_doppler
+  changed_when: false
+  no_log: true
+
+- name: Parse benchmark secrets
+  ansible.builtin.set_fact:
+    grpc_bench_secrets: "{{ grpc_bench_doppler.stdout | from_json }}"
+  no_log: true
+
+- name: Resolve benchmark subscriber location
+  ansible.builtin.set_fact:
+    grpc_bench_lat: "{{ grpc_bench_latitude | default(grpc_bench_coordinates[monitor_region][0] | default('')) }}"
+    grpc_bench_lon: "{{ grpc_bench_longitude | default(grpc_bench_coordinates[monitor_region][1] | default('')) }}"
+
+- name: Resolve benchmark providers
+  ansible.builtin.set_fact:
+    grpc_bench_resolved: "{{ grpc_bench_resolved | default([]) + [entry] }}"
+  vars:
+    host_raw: "{{ grpc_bench_secrets[item.url_secret] | default('') if item.url_secret is defined else '' }}"
+    host: "{{ (host_raw | regex_search(item.url_pattern, '\\1') | default([''], true) | first) if item.url_pattern is defined else host_raw }}"
+    url: "{{ item.url | default(('https://' ~ host ~ ((':' ~ item.port) if item.port is defined else '')) if host | length > 0 else '') }}"
+    token_raw: "{{ grpc_bench_secrets[item.token_secret] | default('') if item.token_secret is defined else '' }}"
+    token: "{{ (token_raw | regex_search(item.token_pattern, '\\1') | default([''], true) | first) if item.token_pattern is defined else token_raw }}"
+    entry:
+      name: "{{ item.name }}"
+      url: "{{ url }}"
+      token_env: "{{ ('GRPC_BENCH_' ~ (item.name | upper | regex_replace('[^A-Z0-9]', '_')) ~ '_TOKEN') if token | length > 0 else '' }}"
+      token: "{{ token }}"
+  loop: "{{ grpc_bench_providers }}"
+  loop_control:
+    label: "{{ item.name }}"
+  when: url | length > 0 and (item.token_secret is not defined or token | length > 0)
+  no_log: true
+
+- name: Warn about providers without secrets
+  ansible.builtin.debug:
+    msg: "gRPC benchmark: skipping {{ item }} on {{ monitor_region }} (URL or token secret missing)"
+  loop: "{{ grpc_bench_providers | map(attribute='name') | difference((grpc_bench_resolved | default([])) | map(attribute='name')) }}"
+
+- name: Resolve benchmark environment
+  ansible.builtin.set_fact:
+    grpc_bench_env:
+      GRPC_BENCH_CH_USER: "{{ grpc_bench_secrets.GRPC_BENCH_CH_USER | default('') }}"
+      GRPC_BENCH_CH_PASSWORD: "{{ grpc_bench_secrets.GRPC_BENCH_CH_PASSWORD | default('') }}"
+      GRPC_BENCH_REFERENCE_RPC_URL: "{{ grpc_bench_secrets.GRPC_BENCH_REFERENCE_RPC_URL | default(grpc_bench_reference_rpc_url, true) }}"
+    grpc_bench_ch_url: "{{ grpc_bench_secrets.GRPC_BENCH_CH_URL | default('') }}"
+  no_log: true
+
+- name: Assert benchmark inputs
+  ansible.builtin.assert:
+    that:
+      - (grpc_bench_resolved | default([])) | length >= 2
+      - grpc_bench_lat | string | length > 0
+      - grpc_bench_lon | string | length > 0
+      - grpc_bench_ch_url | length > 0
+      - grpc_bench_env.GRPC_BENCH_CH_USER | length > 0
+      - grpc_bench_env.GRPC_BENCH_CH_PASSWORD | length > 0
+    fail_msg: >-
+      gRPC benchmark needs >=2 providers with their URL/token secrets,
+      coordinates for region {{ monitor_region }} (grpc_bench_coordinates or
+      host vars), and GRPC_BENCH_CH_URL/USER/PASSWORD in Doppler
+    quiet: true
+
+# One host migrates for the whole deploy; the linear strategy finishes this
+# before any host reaches the service start below.
+- name: Migrate benchmark ClickHouse schema
+  run_once: true
+  block:
+    - name: Install goose
+      ansible.builtin.get_url:
+        url: "https://github.com/pressly/goose/releases/download/{{ grpc_bench_goose_version }}/goose_linux_x86_64"
+        dest: "{{ grpc_bench_goose_bin }}"
+        checksum: "sha256:{{ grpc_bench_goose_sha256 }}"
+        mode: "0755"
+      become: true
+
+    - name: Create benchmark database
+      ansible.builtin.uri:
+        url: "{{ grpc_bench_ch_url }}/"
+        method: POST
+        body: "CREATE DATABASE IF NOT EXISTS {{ grpc_bench_ch_database }}"
+        url_username: "{{ grpc_bench_env.GRPC_BENCH_CH_USER }}"
+        url_password: "{{ grpc_bench_env.GRPC_BENCH_CH_PASSWORD }}"
+        force_basic_auth: true
+      no_log: true
+
+    - name: Apply benchmark migrations
+      ansible.builtin.command:
+        argv:
+          - "{{ grpc_bench_goose_bin }}"
+          - -table
+          - benchmark_goose_db_version
+          - up
+      args:
+        chdir: "{{ grpc_bench_src_dir }}/grpc-monitor"
+      environment:
+        GOOSE_DRIVER: clickhouse
+        GOOSE_MIGRATION_DIR: sql/migrations
+        GOOSE_DBSTRING: >-
+          {{ grpc_bench_ch_url | urlsplit('scheme') }}://{{
+          grpc_bench_env.GRPC_BENCH_CH_USER | urlencode | replace('/', '%2F') }}:{{
+          grpc_bench_env.GRPC_BENCH_CH_PASSWORD | urlencode | replace('/', '%2F') }}@{{
+          grpc_bench_ch_url | urlsplit('netloc') }}/{{ grpc_bench_ch_database }}{{
+          '?secure=true' if grpc_bench_ch_url is match('https://') else '' }}
+      register: grpc_bench_goose
+      changed_when: "'OK ' in grpc_bench_goose.stderr"
+      no_log: true
+
+- name: Write benchmark env file
+  ansible.builtin.template:
+    src: grpc-bench.env.j2
+    dest: "{{ grpc_bench_env_file }}"
+    owner: root
+    group: "{{ run_user }}"
+    mode: "0640"
+  no_log: true
+  become: true
+  notify: restart grpc-bench
+
+- name: Install benchmark config
+  ansible.builtin.template:
+    src: grpc-bench.yaml.j2
+    dest: "{{ grpc_bench_conf }}"
+    owner: root
+    group: "{{ run_user }}"
+    mode: "0640"
+  no_log: true
+  become: true
+  notify: restart grpc-bench
+
+- name: Install grpc-bench unit
+  ansible.builtin.template:
+    src: grpc-bench.service.j2
+    dest: /etc/systemd/system/grpc-bench.service
+    mode: "0644"
+  become: true
+  notify: restart grpc-bench
+
+# Swap the binary last, after every task that can fail: a failure in between
+# would drop the queued restart, and on retry the binary already matches, so
+# the old process would keep running.
+- name: Compare built benchmark binary with installed
+  ansible.builtin.command: "cmp -s {{ grpc_bench_src_dir }}/target/release/solana-streaming-benchmark {{ grpc_bench_bin }}"
+  register: grpc_bench_bin_cmp
+  failed_when: false
+  changed_when: grpc_bench_bin_cmp.rc != 0
+
+- name: Install benchmark binary
+  ansible.builtin.copy:
+    src: "{{ grpc_bench_src_dir }}/target/release/solana-streaming-benchmark"
+    dest: "{{ grpc_bench_bin }}"
+    remote_src: true
+    owner: root
+    group: root
+    mode: "0755"
+  when: grpc_bench_bin_cmp.changed
+  become: true
+  notify: restart grpc-bench
+
+# Catches a process still on an older binary however it got there; a replaced
+# binary shows as "<path> (deleted)" in /proc.
+- name: Check the running benchmark is the installed binary
+  ansible.builtin.shell: |
+    pid=$(systemctl show -p MainPID --value grpc-bench 2>/dev/null || echo 0)
+    [ "${pid:-0}" = 0 ] || [ "$(readlink /proc/$pid/exe)" = "{{ grpc_bench_bin }}" ]
+  register: grpc_bench_running_exe
+  failed_when: false
+  changed_when: grpc_bench_running_exe.rc != 0
+  become: true
+  notify: restart grpc-bench
+
+- name: Enable + start grpc-bench
+  ansible.builtin.systemd:
+    name: grpc-bench
+    enabled: true
+    state: started
+    daemon_reload: true
+  become: true
