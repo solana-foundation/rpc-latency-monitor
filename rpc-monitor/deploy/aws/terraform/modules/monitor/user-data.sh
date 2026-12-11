@@ -1,6 +1,15 @@
 #!/bin/bash
 set -euo pipefail
 
+# Run this whole script (user-data plus run-monitor.sh) on every boot, like
+# GCP's startup-script: each boot downloads the Doppler secrets again, so a
+# reboot picks up rotated provider keys. cloud-init runs per-boot scripts before
+# user-data, so on first boot the copy doesn't exist yet and this runs once.
+PER_BOOT=/var/lib/cloud/scripts/per-boot/rpc-monitor.sh
+if [ "$0" != "$PER_BOOT" ]; then
+  install -D -m 700 "$0" "$PER_BOOT"
+fi
+
 retry() {
   local n=0
   until "$@"; do

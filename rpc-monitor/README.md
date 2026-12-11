@@ -264,7 +264,10 @@ Each container exports Prometheus metrics that are scraped locally and forwarded
 Alloy stamps every series with `infra` and `host` (the machine's hostname), so two boxes that
 report the same `region` never collide into one series. The GCP deploy resets exactly the
 instances in terraform's `monitor_instances` output; anything else carrying the
-`service=rpc-latency-monitor` label is reported as a warning and left alone.
+`service=rpc-latency-monitor` label is reported as a warning and left alone. The AWS deploy
+reboots each instance terraform kept (a replaced one already started fresh), and every boot
+downloads the Doppler secrets again, so a rotated provider key reaches all three fleets with a
+plain redeploy.
 
 ### Accessing the VMs
 
