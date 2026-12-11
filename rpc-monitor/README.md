@@ -291,7 +291,7 @@ metrics cannot explain.
 
 The bare-metal hosts also run the Yellowstone gRPC streaming benchmark from
 [`grpc-monitor/`](../grpc-monitor) as a `grpc-bench` systemd unit beside `rpc-monitor` (ansible role
-`grpc_bench`, built on each host from the deployed commit). It compares Helius LaserStream (nearest region), Triton, Alchemy and QuickNode on
+`grpc_bench`, built on each host from the deployed commit). It compares Helius LaserStream (nearest region), Triton, Alchemy, QuickNode and Carbium (European hosts only) on
 successful transactions only (`grpc_bench_filters.transactions_failed: false`), and writes
 to the `benchmark` database on the geyser FRA ClickHouse (`clickhouse.tradeonsolana.com`,
 user `benchmark_writer`). Grafana reads it through the `benchmark-clickhouse` datasource (same host, `grafana_readonly`, default database `benchmark`).
@@ -316,7 +316,7 @@ their own `grpc-latency` folder on solanafoundation.grafana.net (only that stack
 `GRPC_BENCH_GRAFANA_FOLDER_UID`; the alert rules always go to `grpc-latency` and are skipped with a
 warning when that folder does not exist).
 Doppler keys: `GRPC_BENCH_CH_URL` / `_USER` / `_PASSWORD`, `HELIUS_API_KEY`,
-`TRITON_TOKEN` (used against Triton's Riptide endpoint, `riptide.rpcpool.com`), `ALCHEMY_URL` (its `/v2/<key>` is the gRPC x-token), `QUICKNODE_URL` (gRPC on its host at `:443`, path token as x-token), and optionally `GRPC_BENCH_REFERENCE_RPC_URL` (default: the public mainnet RPC).
+`TRITON_TOKEN` (used against Triton's Riptide endpoint, `riptide.rpcpool.com`), `ALCHEMY_URL` (its `/v2/<key>` is the gRPC x-token), `QUICKNODE_URL` (gRPC on its host at `:443`, path token as x-token), `CARBIUM_API_KEY` (rpc-monitor's key, also the gRPC x-token on `services.carbium.sh:9443`), and optionally `GRPC_BENCH_REFERENCE_RPC_URL` (default: the public mainnet RPC).
 
 ## Dashboards
 

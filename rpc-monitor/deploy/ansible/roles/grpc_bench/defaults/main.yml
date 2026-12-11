@@ -60,6 +60,15 @@ grpc_bench_providers:
     url_pattern: "^https?://([^/?#]+)"
     token_secret: QUICKNODE_URL
     token_pattern: "^https?://[^/]+/([^/?#]+)"
+  # One endpoint, served from Switzerland: benchmarked from the European hosts
+  # only (grpc_bench_carbium_regions), the coverage of its rpc-monitor entry
+  # (geos eu-central, eu-west). The x-token is rpc-monitor's CARBIUM_API_KEY.
+  - name: carbium
+    url: "{{ 'https://services.carbium.sh:9443' if monitor_region in grpc_bench_carbium_regions else '' }}"
+    token_secret: CARBIUM_API_KEY
+
+# monitor_regions that benchmark Carbium.
+grpc_bench_carbium_regions: [lon1, fra2, ams3]
 
 # Nearest Helius LaserStream region per monitor_region.
 grpc_bench_helius_regions:
