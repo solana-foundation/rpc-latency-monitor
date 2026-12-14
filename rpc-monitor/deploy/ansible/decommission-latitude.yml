@@ -1,23 +1,20 @@
-# Stop everything we run on the Latitude hosts and destroy the secrets they hold.
+# Stop and disable everything we run on the Latitude hosts.
 #
 # The Latitude hosts are treated as compromised (2026-12-08) and were dropped
 # from every deploy path, but that left rpc-monitor, grpc-bench and alloy
 # running there with the pre-rotation provider keys from their last deploy.
-# This play only takes things away: it sends no secrets, no Doppler token and
-# no new code. Run it through decommission-latitude.sh.
+# This play only stops services: it sends no secrets, no Doppler token and no
+# new code. Run it through decommission-latitude.sh.
 #
 # Best effort only: whoever controls these hosts can start the services again
 # with the keys they already copied. The real fix is revoking the old keys at
 # each provider and wiping the servers in Latitude's console.
-- name: Stop rpc-latency-monitor services on Latitude and shred their secrets
+- name: Stop rpc-latency-monitor services on Latitude
   hosts: latitude
   gather_facts: false
   become: true
   vars:
     latitude_services: [rpc-monitor, grpc-bench, alloy]
-    latitude_secret_files:
-      - "{{ conf_dir }}/env"
-      - "{{ conf_dir }}/grpc-bench.env"
   tasks:
     - name: Stop and disable services
       ansible.builtin.systemd:
@@ -30,12 +27,6 @@
       failed_when: >-
         stop_result is failed and
         'Could not find the requested service' not in (stop_result.msg | default(''))
-
-    - name: Shred env files holding provider keys and other Doppler secrets
-      ansible.builtin.command: shred --remove --zero {{ item }}
-      args:
-        removes: "{{ item }}"
-      loop: "{{ latitude_secret_files }}"
 
     - name: Check nothing is still running
       ansible.builtin.command: systemctl is-active {{ latitude_services | join(' ') }}

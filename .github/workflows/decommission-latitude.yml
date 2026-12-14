@@ -1,7 +1,7 @@
 name: Decommission Latitude
 
-# Stops rpc-monitor, grpc-bench and alloy on the Latitude hosts and shreds the
-# secrets they hold (see rpc-monitor/deploy/ansible/decommission-latitude.yml).
+# Stops and disables rpc-monitor, grpc-bench and alloy on the Latitude hosts
+# (see rpc-monitor/deploy/ansible/decommission-latitude.yml).
 # Manual only. It sends nothing to the hosts: the runner reads just the Latitude
 # inventory and known_hosts from Doppler, never the rest of the prd config.
 on:
@@ -30,7 +30,7 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - uses: dopplerhq/cli-action@014df23b1329b615816a38eb5f473bb9000700b1 # v3
 
-      - name: Stop services and shred secrets on Latitude
+      - name: Stop services on Latitude
         env:
           DOPPLER_TOKEN: ${{ secrets.DOPPLER_TOKEN }}
           CHECK: ${{ inputs.check && '1' || '' }}
