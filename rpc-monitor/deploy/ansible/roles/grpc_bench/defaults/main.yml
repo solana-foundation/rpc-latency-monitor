@@ -60,6 +60,13 @@ grpc_bench_providers:
     url_pattern: "^https?://([^/?#]+)"
     token_secret: QUICKNODE_URL
     token_pattern: "^https?://[^/]+/([^/?#]+)"
+  # Chainstack's Yellowstone endpoint is its own host (:443), separate from
+  # CHAINSTACK_URL, with its own x-token. CHAINSTACK_GRPC_URL may be a bare
+  # host or a full URL; only the host is used (any scheme or port is dropped).
+  - name: chainstack
+    url_secret: CHAINSTACK_GRPC_URL
+    url_pattern: "^(?:[A-Za-z][A-Za-z0-9+.-]*://)?([^/?#:]+)"
+    token_secret: CHAINSTACK_GRPC_TOKEN
 
 # Nearest Helius LaserStream region per monitor_region.
 grpc_bench_helius_regions:
