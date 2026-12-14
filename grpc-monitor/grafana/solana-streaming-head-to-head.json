@@ -21,8 +21,8 @@
           "type": "grafana-clickhouse-datasource",
           "uid": "benchmark-clickhouse"
         },
-        "query": "SELECT DISTINCT region FROM benchmark_subscriber_locations ORDER BY region",
-        "definition": "SELECT DISTINCT region FROM benchmark_subscriber_locations ORDER BY region",
+        "query": "SELECT DISTINCT region FROM benchmark_subscriber_locations WHERE cloud_provider NOT IN ('latitude') ORDER BY region",
+        "definition": "SELECT DISTINCT region FROM benchmark_subscriber_locations WHERE cloud_provider NOT IN ('latitude') ORDER BY region",
         "refresh": 1,
         "sort": 1,
         "current": {
@@ -45,8 +45,8 @@
           "type": "grafana-clickhouse-datasource",
           "uid": "benchmark-clickhouse"
         },
-        "query": "SELECT DISTINCT cloud_provider FROM benchmark_subscriber_locations WHERE region = ${region:sqlstring} AND cloud_provider != '' ORDER BY cloud_provider",
-        "definition": "SELECT DISTINCT cloud_provider FROM benchmark_subscriber_locations WHERE region = ${region:sqlstring} AND cloud_provider != '' ORDER BY cloud_provider",
+        "query": "SELECT DISTINCT cloud_provider FROM benchmark_subscriber_locations WHERE region = ${region:sqlstring} AND cloud_provider != '' AND cloud_provider NOT IN ('latitude') ORDER BY cloud_provider",
+        "definition": "SELECT DISTINCT cloud_provider FROM benchmark_subscriber_locations WHERE region = ${region:sqlstring} AND cloud_provider != '' AND cloud_provider NOT IN ('latitude') ORDER BY cloud_provider",
         "refresh": 1,
         "sort": 1
       },

@@ -1,4 +1,5 @@
 import { datasource } from './clickhouse.js';
+import { activeCloudProviders } from './shared.js';
 
 // Grafana-managed alert rules for the benchmark's own health. They read the
 // same ClickHouse datasource as the dashboards, and the deploy pushes them to
@@ -28,11 +29,9 @@ const SETTLE_MINUTES = 5;
 // A failed insert restarts the subscriber and costs a minute or two; boxes far
 // from ClickHouse do that several times a day. Only a run of them alerts.
 const INCOMPLETE_LIMIT = 10;
-// Providers taken out of the fleet. Their boxes stop writing for good, so they
-// leave the roster at once instead of alerting as dark for ROSTER_DAYS.
-// Latitude: hosts treated as compromised and decommissioned (2026-12-08).
-const RETIRED_PROVIDERS = ['latitude'];
-const active = `cloud_provider NOT IN (${RETIRED_PROVIDERS.map((p) => `'${p}'`).join(', ')})`;
+// Retired providers' boxes stop writing for good, so they leave the roster at
+// once instead of alerting as dark for ROSTER_DAYS.
+const active = activeCloudProviders;
 
 // The latest write of each box, to any table it owns. Minute markers span the
 // whole roster; the other two tables only matter when they are newer.
