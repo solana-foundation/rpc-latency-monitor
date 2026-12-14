@@ -1,0 +1,37 @@
+# Stop and disable everything we run on the Latitude hosts.
+#
+# The Latitude hosts are treated as compromised (2026-12-08) and were dropped
+# from every deploy path, but that left rpc-monitor, grpc-bench and alloy
+# running there with the pre-rotation provider keys from their last deploy.
+# This play only stops services: it sends no secrets, no Doppler token and no
+# new code. Run it through decommission-latitude.sh.
+#
+# Best effort only: whoever controls these hosts can start the services again
+# with the keys they already copied. The real fix is revoking the old keys at
+# each provider and wiping the servers in Latitude's console.
+- name: Stop rpc-latency-monitor services on Latitude
+  hosts: latitude
+  gather_facts: false
+  become: true
+  vars:
+    latitude_services: [rpc-monitor, grpc-bench, alloy]
+  tasks:
+    - name: Stop and disable services
+      ansible.builtin.systemd:
+        name: "{{ item }}"
+        state: stopped
+        enabled: false
+      loop: "{{ latitude_services }}"
+      register: stop_result
+      # A host that never ran grpc-bench has no unit for it; that is fine.
+      failed_when: >-
+        stop_result is failed and
+        'Could not find the requested service' not in (stop_result.msg | default(''))
+
+    - name: Check nothing is still running
+      ansible.builtin.command: systemctl is-active {{ latitude_services | join(' ') }}
+      register: still_active
+      changed_when: false
+      when: not ansible_check_mode
+      # is-active exits non-zero unless every unit is active; read its output instead.
+      failed_when: "'active' in still_active.stdout_lines or 'activating' in still_active.stdout_lines"

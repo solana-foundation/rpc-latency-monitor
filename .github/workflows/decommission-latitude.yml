@@ -1,0 +1,42 @@
+name: Decommission Latitude
+
+# Stops and disables rpc-monitor, grpc-bench and alloy on the Latitude hosts
+# (see rpc-monitor/deploy/ansible/decommission-latitude.yml).
+# Manual only. It sends nothing to the hosts: the runner reads just the Latitude
+# inventory and known_hosts from Doppler, never the rest of the prd config.
+on:
+  workflow_dispatch:
+    inputs:
+      check:
+        description: "Dry run (ansible --check): report what would change, change nothing"
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: decommission-latitude
+  cancel-in-progress: false
+
+jobs:
+  decommission:
+    runs-on: [self-hosted, rpc-latency]
+    environment: prod
+    env:
+      DOPPLER_PROJECT: rpc-latency-monitor
+      DOPPLER_CONFIG: prd
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: dopplerhq/cli-action@014df23b1329b615816a38eb5f473bb9000700b1 # v3
+
+      - name: Stop services on Latitude
+        env:
+          DOPPLER_TOKEN: ${{ secrets.DOPPLER_TOKEN }}
+          CHECK: ${{ inputs.check && '1' || '' }}
+        run: |
+          set -euo pipefail
+          get() { doppler secrets get "$1" --plain --project "$DOPPLER_PROJECT" --config "$DOPPLER_CONFIG"; }
+          INVENTORY_LATITUDE_B64="$(get INVENTORY_LATITUDE_B64)" \
+          KNOWN_HOSTS_B64="$(get KNOWN_HOSTS_B64)" \
+            ./rpc-monitor/deploy/ansible/decommission-latitude.sh
