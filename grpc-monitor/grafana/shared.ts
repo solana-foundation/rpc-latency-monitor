@@ -14,6 +14,12 @@ import { ClickHouseQueryBuilder, DashboardQueryBuilder, dashboardDatasource, dat
 import { subscriptionOptions, subscriptionDetails, providerOptions } from './subscriptions.js';
 import type { Panel } from '@grafana/grafana-foundation-sdk/dashboard';
 
+// Providers taken out of the fleet. Their boxes never write again, so they are
+// left out of the location pickers and the alert roster.
+// Latitude: hosts treated as compromised and decommissioned (2026-12-08).
+export const RETIRED_PROVIDERS = ['latitude'];
+export const activeCloudProviders = `cloud_provider NOT IN (${RETIRED_PROVIDERS.map((p) => `'${p}'`).join(', ')})`;
+
 function variable(dashboard: DashboardBuilder, name: string, label: string, query: string, current?: string, multi = false) {
   const builder = new QueryVariableBuilder(name).label(label)
     .datasource(datasource).query(query).definition(query)
@@ -47,8 +53,8 @@ export function addStreamVariables(dashboard: DashboardBuilder) {
 }
 
 export function addVariables(dashboard: DashboardBuilder, headToHead = false) {
-  variable(dashboard, 'region', 'Region', 'SELECT DISTINCT region FROM benchmark_subscriber_locations ORDER BY region', 'local');
-  variable(dashboard, 'cloud_provider', 'Cloud provider', 'SELECT DISTINCT cloud_provider FROM benchmark_subscriber_locations WHERE region = ${region:sqlstring} AND cloud_provider != \'\' ORDER BY cloud_provider');
+  variable(dashboard, 'region', 'Region', `SELECT DISTINCT region FROM benchmark_subscriber_locations WHERE ${activeCloudProviders} ORDER BY region`, 'local');
+  variable(dashboard, 'cloud_provider', 'Cloud provider', `SELECT DISTINCT cloud_provider FROM benchmark_subscriber_locations WHERE region = \${region:sqlstring} AND cloud_provider != '' AND ${activeCloudProviders} ORDER BY cloud_provider`);
   addStreamVariables(dashboard);
   const automatic = { text: 'Latest (automatic)', value: '__latest' };
   dashboard.withVariable(new QueryVariableBuilder('subscription_id').label('Subscription history')
