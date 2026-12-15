@@ -593,6 +593,45 @@ mod tests {
     }
 
     #[test]
+    fn a_miss_carries_the_blocks_of_the_on_time_deliveries() {
+        let t = Instant::now();
+        let mut m = matcher(4, 4);
+        connect_all(&mut m, 4, t);
+        let block = |connection, bank_id| Block {
+            connection,
+            bank_id,
+        };
+        for (provider, at, from) in [
+            (0, t, Some(block(7, 3))),
+            (1, t, Some(block(9, 5))),
+            (2, t, None),
+            (3, t + Duration::from_secs(2), Some(block(11, 6))),
+        ] {
+            m.arrival(Arrival {
+                block: from,
+                ..arrival(provider, 1, at)
+            });
+        }
+        let rows: Vec<_> = m
+            .close(t + Duration::from_secs(1))
+            .into_iter()
+            .filter_map(|row| match row {
+                StorageRecord::Lag(r) => Some((r.provider, r.outcome, r.blocks)),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(
+            rows,
+            [
+                (0, Outcome::OnTime, vec![]),
+                (1, Outcome::OnTime, vec![]),
+                (2, Outcome::OnTime, vec![]),
+                (3, Outcome::Missed, vec![block(7, 3), block(9, 5)]),
+            ]
+        );
+    }
+
+    #[test]
     fn accounts_modified_by_different_transactions_in_one_slot_are_compared_separately() {
         let at = Instant::now();
         let mut m = matcher(2, 4);
