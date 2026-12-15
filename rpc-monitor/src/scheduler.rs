@@ -153,15 +153,18 @@ impl CheckTask {
                 } else {
                     ctx.gpa_target.as_ref().map_or("", |t| t.name.as_str())
                 };
-                self.record(&result, target);
+                self.record(&result, target, ctx.tip_slot);
             }
             slot = next_slot_after(slot.max(unix_millis()), interval, phase);
         }
     }
 
-    fn record(&self, result: &CallResult, target: &str) {
+    /// `tip_at_send` is the tip when the request was sent. The answer's slot is the bank the node
+    /// picked then, so it is compared with that tip: the tip at the answer would also count the
+    /// time the call took, and score a slow answer from a current bank as stale.
+    fn record(&self, result: &CallResult, target: &str, tip_at_send: Option<u64>) {
         let method = self.check.method;
-        let status = if self.is_stale(result) {
+        let status = if self.is_stale(result, tip_at_send) {
             CallStatus::Error(ErrorKind::Stale)
         } else {
             result.status
@@ -178,7 +181,8 @@ impl CheckTask {
             }
             if let Some(slot) = result.observed_slot {
                 self.reference.observe(slot);
-                if let Some(lag) = self.reference.lag_for(slot) {
+                if let Some(tip) = tip_at_send {
+                    let lag = tip.saturating_sub(slot);
                     self.metrics.record_slot_lag(&self.provider, method, lag);
                 }
             }
@@ -194,13 +198,9 @@ impl CheckTask {
         }
     }
 
-    fn is_stale(&self, result: &CallResult) -> bool {
+    fn is_stale(&self, result: &CallResult, tip_at_send: Option<u64>) -> bool {
         result.status.is_success()
-            && stale_by_lag(
-                self.reference.current(),
-                result.observed_slot,
-                self.max_slot_lag,
-            )
+            && stale_by_lag(tip_at_send, result.observed_slot, self.max_slot_lag)
     }
 
     fn phase(&self, interval: u64, epoch: u64) -> u64 {
@@ -561,7 +561,7 @@ mod tests {
             task.reference.observe(tip);
         }
         task.reference.observe(tip_at_answer);
-        task.record(answer, "");
+        task.record(answer, "", tip_at_send);
         task
     }
 
@@ -602,19 +602,19 @@ mod tests {
     }
 
     #[test]
-    fn an_answer_from_the_bank_current_at_send_is_scored_against_the_tip_when_it_arrives() {
+    fn an_answer_from_the_bank_current_at_send_is_not_stale() {
         // A 7 s call to a current bank: the tip moved 40 slots on while it ran.
         let task = record_answer(&answer(1_000), Some(1_000), 1_040);
-        assert_eq!(error_kinds(&task), ["stale 1"]);
-        assert_eq!(slot_lags(&task), Vec::<String>::new());
+        assert_eq!(error_kinds(&task), ["none 1"]);
+        assert_eq!(slot_lags(&task), ["0"]);
     }
 
     #[test]
-    fn an_answer_within_the_budget_at_send_is_scored_against_the_tip_when_it_arrives() {
+    fn an_answer_within_the_budget_at_send_is_not_stale() {
         // 25 slots behind when sent, 65 when it arrives.
         let task = record_answer(&answer(975), Some(1_000), 1_040);
-        assert_eq!(error_kinds(&task), ["stale 1"]);
-        assert_eq!(slot_lags(&task), Vec::<String>::new());
+        assert_eq!(error_kinds(&task), ["none 1"]);
+        assert_eq!(slot_lags(&task), ["25"]);
     }
 
     #[test]
@@ -632,9 +632,9 @@ mod tests {
     }
 
     #[test]
-    fn an_answer_sent_before_any_tip_is_scored_against_the_tip_when_it_arrives() {
+    fn an_answer_sent_before_any_tip_is_not_stale() {
         let task = record_answer(&answer(1_000), None, 1_040);
-        assert_eq!(error_kinds(&task), ["stale 1"]);
+        assert_eq!(error_kinds(&task), ["none 1"]);
         assert_eq!(slot_lags(&task), Vec::<String>::new());
     }
 }
