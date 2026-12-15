@@ -114,6 +114,14 @@ impl SlotFates {
         ) {
             let mut fates = self.inner.lock().unwrap_or_else(|e| e.into_inner());
             fates.confirmed_banks.insert((slot, connection), bank_id);
+            // `prune` follows only the RPC reference, which can stop while streams go on.
+            // Each open connection adds about one entry a slot, so keep `RETAINED_SLOTS` of
+            // them per connection, oldest slots first out. A count, not a slot a provider
+            // reports, so one far-future slot cannot evict the others.
+            let limit = RETAINED_SLOTS as usize * fates.open_connections.len().max(1);
+            while fates.confirmed_banks.len() > limit {
+                fates.confirmed_banks.pop_first();
+            }
         }
     }
 
@@ -463,6 +471,33 @@ mod tests {
         assert_eq!(outcomes(&rows), [(10, 2, Outcome::Missed)]);
         let rows = filter.filter(vec![], t + Duration::from_secs(30), &fates);
         assert_eq!(outcomes(&rows), [(10, 1, Outcome::Forked)]);
+    }
+
+    #[test]
+    fn bank_statuses_stay_bounded_while_the_reference_is_down() {
+        let fates = SlotFates::default();
+        fates.open_connection(7);
+        let block = |slot| {
+            (
+                slot,
+                [Block {
+                    connection: 7,
+                    bank_id: slot,
+                }],
+            )
+        };
+        // No `prune`: the reference RPC gives no finalized slot during the outage.
+        for slot in 0..RETAINED_SLOTS + 5 {
+            fates.record_bank(slot, 7, Some(slot), CONFIRMED);
+        }
+        let len = fates.inner.lock().unwrap().confirmed_banks.len();
+        assert_eq!(len, RETAINED_SLOTS as usize);
+        let (oldest, blocks) = block(4);
+        assert_eq!(fates.fate_of_blocks(oldest, &blocks), Fate::Unknown);
+        let (kept, blocks) = block(5);
+        assert_eq!(fates.fate_of_blocks(kept, &blocks), Fate::Confirmed);
+        // The trusted pruning point did not move.
+        assert_eq!(fates.inner.lock().unwrap().finalized, None);
     }
 
     #[test]
