@@ -244,6 +244,7 @@ mod tests {
             provider,
             outcome,
             lag_ns: (outcome == Outcome::OnTime).then_some(0),
+            blocks: Vec::new(),
         })
     }
 
@@ -259,6 +260,7 @@ mod tests {
             provider: 1,
             outcome: Outcome::Missed,
             lag_ns: None,
+            blocks: Vec::new(),
         })
     }
 

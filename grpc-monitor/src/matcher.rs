@@ -8,7 +8,8 @@ use std::time::{Duration, SystemTime};
 use tokio::time::Instant;
 
 use crate::model::{
-    Arrival, ConnectionRecord, EventKey, GapRecord, LagRecord, Outcome, StorageRecord, StreamKind,
+    Arrival, Block, ConnectionRecord, EventKey, GapRecord, LagRecord, Outcome, StorageRecord,
+    StreamKind,
 };
 
 struct ProviderState {
@@ -21,6 +22,7 @@ struct Observation {
     // Also suppresses duplicate deliveries while the window is open.
     arrived: Option<Instant>,
     message_bytes: Option<u64>,
+    block: Option<Block>,
     eligible: bool,
 }
 
@@ -256,6 +258,7 @@ impl Matcher {
             at,
             utc,
             message_bytes,
+            block,
         } = arrival;
         if !self.events.contains_key(&key) {
             let digest = digest(&key);
@@ -298,6 +301,7 @@ impl Matcher {
                 .map(|state| Observation {
                     arrived: None,
                     message_bytes: None,
+                    block: None,
                     eligible: state.connected_since.is_some_and(|since| since <= at)
                     // Conservative for backdated arrivals: a newer gap can
                     // hide an earlier gap after its timestamp was overwritten.
@@ -343,6 +347,7 @@ impl Matcher {
         // the first arrival and its deadline.
         event.observations[provider].arrived = Some(at);
         event.observations[provider].message_bytes = message_bytes;
+        event.observations[provider].block = block;
         records
     }
 
@@ -471,6 +476,16 @@ impl Matcher {
                 return true;
             }
             if !event.incomplete {
+                let on_time_blocks: Vec<Block> = event
+                    .observations
+                    .iter()
+                    .filter(|observation| {
+                        observation
+                            .arrived
+                            .is_some_and(|stamp| stamp < event.deadline)
+                    })
+                    .filter_map(|observation| observation.block)
+                    .collect();
                 for (provider, observation) in event.observations.iter().enumerate() {
                     // A stamp at or after the deadline misses the deadline by definition;
                     // an earlier out-of-order stamp can move the deadline before it.
@@ -488,6 +503,11 @@ impl Matcher {
                             },
                             message_bytes: on_time.and(observation.message_bytes),
                             lag_ns: on_time.map(|stamp| lag_ns(event.first, stamp)),
+                            blocks: if on_time.is_some() {
+                                Vec::new()
+                            } else {
+                                on_time_blocks.clone()
+                            },
                         }));
                     }
                 }
@@ -532,6 +552,7 @@ mod tests {
             key: key(n),
             at,
             utc: SystemTime::UNIX_EPOCH,
+            block: None,
         }
     }
     fn lags(rows: Vec<StorageRecord>) -> Vec<(usize, Outcome, Option<u64>)> {
@@ -597,6 +618,7 @@ mod tests {
                 at: at + Duration::from_millis(delay),
                 utc: SystemTime::UNIX_EPOCH,
                 message_bytes: Some(100),
+                block: None,
             });
         }
         let mut actual: Vec<_> = m
@@ -633,6 +655,7 @@ mod tests {
                     at: at + Duration::from_secs(3),
                     utc: SystemTime::UNIX_EPOCH,
                     message_bytes: Some(100),
+                    block: None,
                 })
                 .is_empty());
         }
@@ -673,6 +696,7 @@ mod tests {
                     at: t,
                     utc: SystemTime::UNIX_EPOCH,
                     message_bytes: Some(bytes),
+                    block: None,
                 });
             }
             let rows = m.close(t + Duration::from_secs(1));
@@ -699,6 +723,7 @@ mod tests {
                     at: t + Duration::from_secs(2),
                     utc: SystemTime::UNIX_EPOCH,
                     message_bytes: Some(789),
+                    block: None,
                 })
                 .is_empty());
             assert!(m.close(t + Duration::from_secs(3)).is_empty());

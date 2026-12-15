@@ -698,6 +698,7 @@ async fn read_connection(
                     key,
                     at,
                     utc,
+                    block: None,
                 }) {
                     Ok(()) => {}
                     Err(mpsc::error::TrySendError::Closed(_)) => return None,
@@ -872,6 +873,7 @@ mod tests {
             },
             at: start,
             utc,
+            block: None,
         });
         let in_flight = InFlight::new(2);
         tokio::time::advance(Duration::from_secs(1)).await;

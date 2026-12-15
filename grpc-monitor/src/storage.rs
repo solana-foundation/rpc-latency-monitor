@@ -752,6 +752,7 @@ mod tests {
                 provider,
                 outcome,
                 lag_ns: (provider == 0).then_some(0),
+                blocks: Vec::new(),
             }))
             .await?;
             if provider == 0 {
@@ -986,6 +987,7 @@ mod tests {
                 provider: 1,
                 outcome: model::Outcome::OnTime,
                 lag_ns: Some(123),
+                blocks: Vec::new(),
             })
             .unwrap();
         assert_eq!(
@@ -1016,6 +1018,7 @@ mod tests {
                 provider: 0,
                 outcome: model::Outcome::Missed,
                 lag_ns: None,
+                blocks: Vec::new(),
             })
             .unwrap();
         assert_eq!(missed.outcome, "missed");
@@ -1042,7 +1045,8 @@ mod tests {
                 first_utc,
                 provider: 0,
                 outcome: model::Outcome::OnTime,
-                lag_ns: Some(0)
+                lag_ns: Some(0),
+                blocks: Vec::new(),
             })
             .is_err());
     }
@@ -1084,6 +1088,7 @@ mod tests {
                     provider: 0,
                     outcome: model::Outcome::OnTime,
                     lag_ns: Some(10),
+                    blocks: Vec::new(),
                 })
                 .unwrap();
             assert_eq!(row.data_type, "slot");
