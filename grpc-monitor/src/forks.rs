@@ -149,7 +149,11 @@ impl SlotFates {
             }
         }
         if undecided {
-            Fate::Unknown
+            // A dead slot that no connection confirmed will never confirm these blocks.
+            match fates.slot_fate(slot) {
+                Fate::Forked => Fate::Forked,
+                _ => Fate::Unknown,
+            }
         } else if unknown_bank {
             fates.slot_fate(slot)
         } else {
@@ -415,6 +419,20 @@ mod tests {
         fates.close_connection(7);
         let rows = filter.filter(vec![], t + Duration::from_secs(1), &fates);
         assert_eq!(outcomes(&rows), [(10, 1, Outcome::Missed)]);
+    }
+
+    #[test]
+    fn a_miss_waiting_on_its_connection_is_forked_at_once_when_the_slot_dies() {
+        let fates = SlotFates::default();
+        let mut filter = ForkFilter::new(Duration::from_secs(30), 100);
+        let t = Instant::now();
+        fates.open_connection(7);
+        assert!(filter
+            .filter(vec![miss_from(10, &[(7, 3)])], t, &fates)
+            .is_empty());
+        fates.record(10, DEAD);
+        let rows = filter.filter(vec![], t + Duration::from_secs(1), &fates);
+        assert_eq!(outcomes(&rows), [(10, 1, Outcome::Forked)]);
     }
 
     #[test]

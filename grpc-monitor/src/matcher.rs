@@ -476,16 +476,8 @@ impl Matcher {
                 return true;
             }
             if !event.incomplete {
-                let on_time_blocks: Vec<Block> = event
-                    .observations
-                    .iter()
-                    .filter(|observation| {
-                        observation
-                            .arrived
-                            .is_some_and(|stamp| stamp < event.deadline)
-                    })
-                    .filter_map(|observation| observation.block)
-                    .collect();
+                // Built at the first miss only: most events have none.
+                let mut on_time_blocks: Option<Vec<Block>> = None;
                 for (provider, observation) in event.observations.iter().enumerate() {
                     // A stamp at or after the deadline misses the deadline by definition;
                     // an earlier out-of-order stamp can move the deadline before it.
@@ -506,7 +498,11 @@ impl Matcher {
                             blocks: if on_time.is_some() {
                                 Vec::new()
                             } else {
-                                on_time_blocks.clone()
+                                on_time_blocks
+                                    .get_or_insert_with(|| {
+                                        on_time_blocks_of(&event.observations, event.deadline)
+                                    })
+                                    .clone()
                             },
                         }));
                     }
@@ -525,6 +521,17 @@ impl Matcher {
 
 fn lag_ns(first: Instant, at: Instant) -> u64 {
     u64::try_from(at.saturating_duration_since(first).as_nanos()).unwrap_or(u64::MAX)
+}
+
+/// The blocks of an event's on-time deliveries, or none when any of them named no bank:
+/// the blocks then say nothing of what that delivery was on, and the slot decides.
+fn on_time_blocks_of(observations: &[Observation], deadline: Instant) -> Vec<Block> {
+    observations
+        .iter()
+        .filter(|observation| observation.arrived.is_some_and(|stamp| stamp < deadline))
+        .map(|observation| observation.block)
+        .collect::<Option<Vec<Block>>>()
+        .unwrap_or_default()
 }
 
 #[cfg(test)]
@@ -592,41 +599,66 @@ mod tests {
         }
     }
 
-    #[test]
-    fn a_miss_carries_the_blocks_of_the_on_time_deliveries() {
+    fn block(connection: u64, bank_id: u64) -> Block {
+        Block {
+            connection,
+            bank_id,
+        }
+    }
+
+    /// Delivers event 1 from each `(provider, at, block)` and returns each row's blocks.
+    fn blocks_of_rows(
+        deliveries: &[(usize, Duration, Option<Block>)],
+    ) -> Vec<(usize, Outcome, Vec<Block>)> {
         let t = Instant::now();
         let mut m = matcher(4, 4);
         connect_all(&mut m, 4, t);
-        let block = |connection, bank_id| Block {
-            connection,
-            bank_id,
-        };
-        for (provider, at, from) in [
-            (0, t, Some(block(7, 3))),
-            (1, t, Some(block(9, 5))),
-            (2, t, None),
-            (3, t + Duration::from_secs(2), Some(block(11, 6))),
-        ] {
+        for &(provider, after, from) in deliveries {
             m.arrival(Arrival {
                 block: from,
-                ..arrival(provider, 1, at)
+                ..arrival(provider, 1, t + after)
             });
         }
-        let rows: Vec<_> = m
-            .close(t + Duration::from_secs(1))
+        m.close(t + Duration::from_secs(1))
             .into_iter()
             .filter_map(|row| match row {
                 StorageRecord::Lag(r) => Some((r.provider, r.outcome, r.blocks)),
                 _ => None,
             })
-            .collect();
+            .collect()
+    }
+
+    #[test]
+    fn a_miss_carries_the_blocks_of_the_on_time_deliveries() {
+        let rows = blocks_of_rows(&[
+            (0, Duration::ZERO, Some(block(7, 3))),
+            (1, Duration::ZERO, Some(block(9, 5))),
+            (2, Duration::from_secs(2), Some(block(11, 6))),
+        ]);
         assert_eq!(
             rows,
             [
                 (0, Outcome::OnTime, vec![]),
                 (1, Outcome::OnTime, vec![]),
-                (2, Outcome::OnTime, vec![]),
+                (2, Outcome::Missed, vec![block(7, 3), block(9, 5)]),
                 (3, Outcome::Missed, vec![block(7, 3), block(9, 5)]),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_miss_carries_no_blocks_when_an_on_time_delivery_named_no_bank() {
+        let rows = blocks_of_rows(&[
+            (0, Duration::ZERO, Some(block(7, 3))),
+            (1, Duration::ZERO, None),
+        ]);
+        assert_eq!(
+            rows,
+            [
+                (0, Outcome::OnTime, vec![]),
+                (1, Outcome::OnTime, vec![]),
+                (2, Outcome::Missed, vec![]),
+                (3, Outcome::Missed, vec![]),
             ]
         );
     }

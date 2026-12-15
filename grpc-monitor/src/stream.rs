@@ -211,7 +211,6 @@ fn retry_after(outage: Duration, disconnect: &Disconnect) -> Duration {
     }
 }
 
-/// One data type per request. Filters are shared across providers and commitments.
 /// Makes Ring the process-wide Rustls provider. tonic builds its TLS config
 /// from the process default, which Rustls can only infer while exactly one
 /// backend is compiled in; rpc-monitor's reqwest enables AWS-LC too whenever
@@ -221,6 +220,8 @@ pub fn install_crypto_provider() {
     let _ = rustls::crypto::ring::default_provider().install_default();
 }
 
+/// One data type per request, plus the connection's own slot statuses on a processed account
+/// or transaction stream. Filters are shared across providers and commitments.
 pub fn subscribe_request(kind: StreamKind, filters: &FiltersConfig) -> SubscribeRequest {
     let filters = filters.normalized();
     let mut request = SubscribeRequest {
@@ -1151,6 +1152,33 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn bank_ids_come_from_account_and_transaction_updates_that_name_one() {
+        let account = |bank_id| {
+            update(UpdateOneof::Account(SubscribeUpdateAccount {
+                bank_id,
+                ..Default::default()
+            }))
+        };
+        let transaction = |bank_id| {
+            update(UpdateOneof::Transaction(SubscribeUpdateTransaction {
+                bank_id,
+                ..Default::default()
+            }))
+        };
+        assert_eq!(update_bank_id(&account(Some(5))), Some(5));
+        // A startup account update names no bank.
+        assert_eq!(update_bank_id(&account(None)), None);
+        assert_eq!(update_bank_id(&transaction(6)), Some(6));
+        // A transaction's bank id is not optional: 0 is a server that sent none.
+        assert_eq!(update_bank_id(&transaction(0)), None);
+        let slot = update(UpdateOneof::Slot(SubscribeUpdateSlot {
+            bank_id: Some(7),
+            ..Default::default()
+        }));
+        assert_eq!(update_bank_id(&slot), None);
     }
 
     #[test]
