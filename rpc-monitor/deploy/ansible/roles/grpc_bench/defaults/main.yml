@@ -66,13 +66,6 @@ grpc_bench_providers:
   - name: carbium
     url: "{{ 'https://services.carbium.sh:9443' if monitor_region in grpc_bench_carbium_regions else '' }}"
     token_secret: CARBIUM_API_KEY
-  # Chainstack's Yellowstone endpoint is its own host (:443), separate from
-  # CHAINSTACK_URL, with its own x-token. CHAINSTACK_GRPC_URL may be a bare
-  # host or a full URL; only the host is used (any scheme or port is dropped).
-  - name: chainstack
-    url_secret: CHAINSTACK_GRPC_URL
-    url_pattern: "^(?:[A-Za-z][A-Za-z0-9+.-]*://)?([^/?#:]+)"
-    token_secret: CHAINSTACK_GRPC_TOKEN
 
 # monitor_regions that benchmark Carbium.
 grpc_bench_carbium_regions: [lon1, fra2, ams3]
