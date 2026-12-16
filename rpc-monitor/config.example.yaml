@@ -128,6 +128,9 @@ providers:
     url: "${CHAINSTACK_URL}"
   - name: erpc
     url: "https://edge.erpc.global/?api-key=${ERPC_API_KEY}"
+  - name: digitalenergy
+    url: "https://rpc.digital-energy.io/?api-key=${DIGITALENERGY_API_KEY}"
+    geos: [us-east]
   - name: fluxrpc
     url: "https://cdn.fluxrpc.com?key=${FLUXRPC_KEY}"
     # Optional stated coverage: only probe from these geo groups (see src/geo.rs
