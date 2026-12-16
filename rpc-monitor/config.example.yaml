@@ -139,6 +139,8 @@ providers:
     #   nyc: "https://us.fluxrpc.com?key=${FLUXRPC_KEY}"
   - name: helius
     url: "https://mainnet.helius-rpc.com/?api-key=${HELIUS_API_KEY}"
+  - name: nownodes
+    url: "https://sol.nownodes.io/${NOWNODES_API_KEY}"
   - name: quicknode
     url: "${QUICKNODE_URL}"
   - name: solanavibestation

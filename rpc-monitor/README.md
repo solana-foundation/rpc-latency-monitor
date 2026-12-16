@@ -146,6 +146,8 @@ providers:
     url: "https://elite.rpc.solanavibestation.com/?api_key=${SOLANAVIBESTATION_API_KEY}"
   - name: carbium
     url: "https://services.carbium.sh/${CARBIUM_API_KEY}"
+  - name: nownodes
+    url: "https://sol.nownodes.io/${NOWNODES_API_KEY}"
 ```
 
 ### Checks
