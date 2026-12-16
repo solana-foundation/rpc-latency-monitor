@@ -23,8 +23,7 @@ export IMAGE="$(meta monitor-image)"
 export DOPPLER_TOKEN="$(meta doppler-token)"
 export INFRA=gcp
 export CONF_DIR=/var/lib/rpc-latency-monitor
-
-docker rm -f rpc-monitor alloy >/dev/null 2>&1 || true
+export CONF_STAGING="$CONF_DIR.new"
 
 REGISTRY_HOST="${IMAGE%%/*}"
 docker_login() {
@@ -37,8 +36,8 @@ docker_login() {
 }
 retry docker_login
 
-rm -rf "$CONF_DIR"
-mkdir -p "$CONF_DIR"
-meta monitor-config >"$CONF_DIR/config.yaml"
-meta alloy-config >"$CONF_DIR/config.alloy"
+rm -rf "$CONF_STAGING"
+mkdir -p "$CONF_STAGING"
+meta monitor-config >"$CONF_STAGING/config.yaml"
+meta alloy-config >"$CONF_STAGING/config.alloy"
 
