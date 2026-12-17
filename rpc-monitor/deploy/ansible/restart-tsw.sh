@@ -69,6 +69,10 @@ for s in "${services[@]}"; do
   ansible "$limit" --inventory "$INVENTORY" --become \
     -m ansible.builtin.systemd -a "name=$s state=restarted"
 done
-# Fails (non-zero) if any unit did not come back.
-ansible "$limit" --inventory "$INVENTORY" --become \
-  -m ansible.builtin.command -a "systemctl is-active ${services[*]}"
+# The units report active as soon as their process starts, so give a crash at
+# startup time to show. `systemctl is-active a b` succeeds if any one unit is
+# active, so check each unit on its own, print every state, and fail the host
+# if any unit is not active.
+sleep 10
+ansible "$limit" --inventory "$INVENTORY" --become -m ansible.builtin.shell \
+  -a "rc=0; for s in ${services[*]}; do st=\$(systemctl is-active \$s) || rc=1; echo \"\$s: \$st\"; done; exit \$rc"
