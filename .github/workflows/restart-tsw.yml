@@ -1,0 +1,54 @@
+name: Restart tsw services
+
+# Restarts systemd units on chosen Teraswitch hosts without deploying anything
+# (see rpc-monitor/deploy/ansible/restart-tsw.sh). Use it when a provider moves
+# an endpoint and our probes must open fresh connections. Manual only. The
+# runner reads just the tsw inventory and known_hosts from Doppler.
+on:
+  workflow_dispatch:
+    inputs:
+      hosts:
+        description: "Comma-separated tsw host names or regions (e.g. fra2,ams3), or all"
+        required: true
+      services:
+        description: "Which units to restart"
+        type: choice
+        options:
+          - rpc-monitor
+          - grpc-bench
+          - rpc-monitor,grpc-bench
+          - alloy
+          - rpc-monitor,grpc-bench,alloy
+        default: rpc-monitor
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: restart-tsw
+  cancel-in-progress: false
+
+jobs:
+  restart:
+    name: Restart ${{ inputs.services }} on ${{ inputs.hosts }}
+    runs-on: [self-hosted, rpc-latency]
+    environment: prod
+    env:
+      DOPPLER_PROJECT: rpc-latency-monitor
+      DOPPLER_CONFIG: prd
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: dopplerhq/cli-action@014df23b1329b615816a38eb5f473bb9000700b1 # v3
+
+      - name: Restart services
+        env:
+          DOPPLER_TOKEN: ${{ secrets.DOPPLER_TOKEN }}
+          HOSTS: ${{ inputs.hosts }}
+          SERVICES: ${{ inputs.services }}
+        run: |
+          set -euo pipefail
+          get() { doppler secrets get "$1" --plain --project "$DOPPLER_PROJECT" --config "$DOPPLER_CONFIG"; }
+          INVENTORY_TSW_B64="$(get INVENTORY_TSW_B64)" \
+          KNOWN_HOSTS_B64="$(get KNOWN_HOSTS_B64)" \
+            ./rpc-monitor/deploy/ansible/restart-tsw.sh
