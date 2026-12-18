@@ -148,6 +148,8 @@ providers:
     url: "https://services.carbium.sh/${CARBIUM_API_KEY}"
   - name: erpc
     url: "https://edge.erpc.global/?api-key=${ERPC_API_KEY}"
+  - name: digitalenergy
+    url: "https://rpc.digital-energy.io/?api-key=${DIGITALENERGY_API_KEY}"
 ```
 
 ### Checks
