@@ -24,7 +24,7 @@ against a provider and are excluded from success/failure rates.
 | `rpc_error` | error | RPC error | Any other JSON-RPC error object. |
 | `decode` | error | Malformed response | HTTP 200 but the body is not valid JSON-RPC. |
 | `empty` | error | Empty result | HTTP 200 but the payload fails content validation — a null account, a zero-transaction block, an empty account or signature list. A non-answer cannot win on latency. |
-| `stale` | error | Stale data | The response's slot trails the reference tip by more than `max_slot_lag` (default 30 slots ≈ 12s). |
+| `stale` | error | Stale data | The response's slot trails the tip seen when the request was sent by more than `max_slot_lag` (default 30 slots ≈ 12s). |
 
 Suggested tooltip map for the web UI:
 

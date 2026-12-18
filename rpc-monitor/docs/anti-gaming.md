@@ -78,8 +78,9 @@ never penalized — but no provider can lower the bar for others or manufacture
 staleness. If the node poll fails, the tip degrades to exactly the old
 `max_observed` behavior.
 
-A response whose observed slot trails the tip by more than `max_slot_lag`
-(default 30 slots ≈ 12 s) is scored `stale` and excluded from latency and win %.
+A response whose observed slot trails the tip seen when the request was sent by
+more than `max_slot_lag` (default 30 slots ≈ 12 s) is scored `stale` and excluded
+from latency and win %.
 
 ## Layer 2 — claim verification (opt-in: `claim_checks: true` / `MONITOR_CLAIM_CHECKS=true`)
 
