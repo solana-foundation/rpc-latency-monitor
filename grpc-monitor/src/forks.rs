@@ -6,6 +6,9 @@
 //! A missed dead status is the inverse: it is `missed` only on a dead slot whose
 //! full block the provider's node had (it sent created bank, completed or
 //! processed for it); otherwise, including on a confirmed slot, it is `forked`.
+//! A slot can hold more than one block, so a missed account update or transaction is
+//! judged by the banks its on-time deliveries came from, each on its own connection:
+//! `missed` if one was confirmed there, `forked` if all lost to another bank of the slot.
 
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -16,7 +19,7 @@ use std::{
 use tokio::time::Instant;
 use yellowstone_grpc_proto::geyser::SlotStatus;
 
-use crate::model::{EventKey, LagRecord, Outcome, StorageRecord};
+use crate::model::{Block, EventKey, LagRecord, Outcome, StorageRecord};
 
 /// Slots remembered below the RPC's finalized reference (about an hour at 400 ms).
 /// A pending miss resolves long before its slot falls out of this range.
@@ -34,7 +37,24 @@ struct Fates {
     dead: BTreeSet<u64>,
     /// (slot, provider) pairs whose node had the slot's full block.
     full_blocks: BTreeSet<(u64, usize)>,
+    /// (slot, connection) to the bank that connection reported confirmed or finalized for the
+    /// slot; `None` when the server named no bank.
+    confirmed_banks: BTreeMap<(u64, u64), Option<u64>>,
+    /// Connections still subscribed: a block delivered on one can still get its status.
+    open_connections: BTreeSet<u64>,
     finalized: Option<u64>,
+}
+
+impl Fates {
+    fn slot_fate(&self, slot: u64) -> Fate {
+        if self.confirmed.contains(&slot) {
+            Fate::Confirmed
+        } else if self.dead.contains(&slot) {
+            Fate::Forked
+        } else {
+            Fate::Unknown
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -81,6 +101,71 @@ impl SlotFates {
             fates.confirmed = fates.confirmed.split_off(&floor);
             fates.dead = fates.dead.split_off(&floor);
             fates.full_blocks = fates.full_blocks.split_off(&(floor, 0));
+            fates.confirmed_banks = fates.confirmed_banks.split_off(&(floor, 0));
+        }
+    }
+
+    /// A slot status received on a processed account or transaction connection. A bank id is
+    /// local to the node's process, so it is compared only with that connection's updates.
+    pub fn record_bank(&self, slot: u64, connection: u64, bank_id: Option<u64>, status: i32) {
+        if matches!(
+            SlotStatus::try_from(status),
+            Ok(SlotStatus::SlotConfirmed | SlotStatus::SlotFinalized)
+        ) {
+            let mut fates = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+            fates.confirmed_banks.insert((slot, connection), bank_id);
+            // `prune` follows only the RPC reference, which can stop while streams go on.
+            // Each open connection adds about one entry a slot, so keep `RETAINED_SLOTS` of
+            // them per connection, oldest slots first out. A count, not a slot a provider
+            // reports, so one far-future slot cannot evict the others.
+            let limit = RETAINED_SLOTS as usize * fates.open_connections.len().max(1);
+            while fates.confirmed_banks.len() > limit {
+                fates.confirmed_banks.pop_first();
+            }
+        }
+    }
+
+    pub fn open_connection(&self, connection: u64) {
+        let mut fates = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        fates.open_connections.insert(connection);
+    }
+
+    pub fn close_connection(&self, connection: u64) {
+        let mut fates = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        fates.open_connections.remove(&connection);
+    }
+
+    /// The fate of a missed event from the blocks its on-time deliveries came from, each
+    /// judged on its own connection. A slot can hold more than one block: an event whose
+    /// every block lost to another bank of the slot is forked, even though the slot confirmed.
+    /// Without blocks, or once a block's connection closed before its status came, the
+    /// slot's fate decides.
+    pub fn fate_of_blocks(&self, slot: u64, blocks: &[Block]) -> Fate {
+        let fates = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        if blocks.is_empty() {
+            return fates.slot_fate(slot);
+        }
+        let mut undecided = false;
+        let mut unknown_bank = false;
+        for block in blocks {
+            match fates.confirmed_banks.get(&(slot, block.connection)) {
+                Some(Some(bank_id)) if *bank_id == block.bank_id => return Fate::Confirmed,
+                Some(Some(_)) => {}
+                Some(None) => unknown_bank = true,
+                None if fates.open_connections.contains(&block.connection) => undecided = true,
+                None => unknown_bank = true,
+            }
+        }
+        if undecided {
+            // A dead slot that no connection confirmed will never confirm these blocks.
+            match fates.slot_fate(slot) {
+                Fate::Forked => Fate::Forked,
+                _ => Fate::Unknown,
+            }
+        } else if unknown_bank {
+            fates.slot_fate(slot)
+        } else {
+            Fate::Forked
         }
     }
 
@@ -90,13 +175,7 @@ impl SlotFates {
     /// filter's bounded timeout. The finalized watermark only bounds retention.
     pub fn fate(&self, slot: u64) -> Fate {
         let fates = self.inner.lock().unwrap_or_else(|e| e.into_inner());
-        if fates.confirmed.contains(&slot) {
-            Fate::Confirmed
-        } else if fates.dead.contains(&slot) {
-            Fate::Forked
-        } else {
-            Fate::Unknown
-        }
+        fates.slot_fate(slot)
     }
 
     fn had_full_block(&self, slot: u64, provider: usize) -> bool {
@@ -143,7 +222,7 @@ impl ForkFilter {
             match row {
                 StorageRecord::Lag(lag) if lag.outcome == Outcome::Missed => {
                     let slot = lag.key.slot();
-                    match fates.fate(slot) {
+                    match fates.fate_of_blocks(slot, &lag.blocks) {
                         Fate::Unknown => {
                             self.pending
                                 .entry(slot)
@@ -164,18 +243,17 @@ impl ForkFilter {
         }
         let timeout = self.timeout;
         self.pending.retain(|slot, pending| {
-            let fate = fates.fate(*slot);
             let expired = now.duration_since(pending.since) >= timeout;
-            if fate == Fate::Unknown && !expired {
-                return true;
+            let held = pending.rows.len();
+            for lag in std::mem::take(&mut pending.rows) {
+                match fates.fate_of_blocks(*slot, &lag.blocks) {
+                    Fate::Unknown if !expired => pending.rows.push(lag),
+                    Fate::Unknown => out.push(forked(lag)),
+                    fate => out.push(settle(lag, fate, fates)),
+                }
             }
-            self.rows -= pending.rows.len();
-            out.extend(pending.rows.drain(..).map(|lag| match fate {
-                Fate::Unknown => forked(lag),
-                Fate::Confirmed => settle(lag, Fate::Confirmed, fates),
-                Fate::Forked => settle(lag, Fate::Forked, fates),
-            }));
-            false
+            self.rows -= held - pending.rows.len();
+            !pending.rows.is_empty()
         });
         while self.rows > self.capacity {
             let Some((_, pending)) = self.pending.pop_first() else {
@@ -244,6 +322,7 @@ mod tests {
             provider,
             outcome,
             lag_ns: (outcome == Outcome::OnTime).then_some(0),
+            blocks: Vec::new(),
         })
     }
 
@@ -259,6 +338,7 @@ mod tests {
             provider: 1,
             outcome: Outcome::Missed,
             lag_ns: None,
+            blocks: Vec::new(),
         })
     }
 
@@ -274,6 +354,164 @@ mod tests {
     const CONFIRMED: i32 = SlotStatus::SlotConfirmed as i32;
     const FINALIZED: i32 = SlotStatus::SlotFinalized as i32;
     const DEAD: i32 = SlotStatus::SlotDead as i32;
+
+    /// Provider 1 missed a transaction of `slot` that others delivered from `blocks`.
+    fn miss_from(slot: u64, blocks: &[(u64, u64)]) -> StorageRecord {
+        let StorageRecord::Lag(mut lag) = lag(slot, 1, Outcome::Missed) else {
+            unreachable!()
+        };
+        lag.blocks = blocks
+            .iter()
+            .map(|&(connection, bank_id)| Block {
+                connection,
+                bank_id,
+            })
+            .collect();
+        StorageRecord::Lag(lag)
+    }
+
+    /// Slot 10 is confirmed: provider 0's connection 7 delivered from bank 3; connection 8,
+    /// another provider's, reported bank 3 or bank 4 as the winner.
+    #[test]
+    fn a_miss_in_a_confirmed_slot_is_forked_when_its_block_lost_on_its_own_connection() {
+        let fates = SlotFates::default();
+        let mut filter = ForkFilter::new(Duration::from_secs(30), 100);
+        let t = Instant::now();
+        fates.open_connection(7);
+        fates.record(10, CONFIRMED);
+        fates.record_bank(10, 8, Some(3), CONFIRMED);
+        // Connection 8's bank 3 is another node's numbering: it says nothing of connection 7's.
+        assert!(filter
+            .filter(vec![miss_from(10, &[(7, 3)])], t, &fates)
+            .is_empty());
+        fates.record_bank(10, 7, Some(4), CONFIRMED);
+        let rows = filter.filter(vec![], t + Duration::from_secs(1), &fates);
+        assert_eq!(outcomes(&rows), [(10, 1, Outcome::Forked)]);
+    }
+
+    #[test]
+    fn a_miss_whose_block_won_on_its_connection_is_missed() {
+        let fates = SlotFates::default();
+        let mut filter = ForkFilter::new(Duration::from_secs(30), 100);
+        let t = Instant::now();
+        fates.open_connection(7);
+        fates.record_bank(10, 7, Some(3), FINALIZED);
+        let rows = filter.filter(vec![miss_from(10, &[(7, 3)])], t, &fates);
+        assert_eq!(outcomes(&rows), [(10, 1, Outcome::Missed)]);
+    }
+
+    #[test]
+    fn a_miss_is_missed_when_any_of_its_blocks_won() {
+        let fates = SlotFates::default();
+        let mut filter = ForkFilter::new(Duration::from_secs(30), 100);
+        let t = Instant::now();
+        fates.open_connection(7);
+        fates.open_connection(9);
+        fates.record_bank(10, 7, Some(4), CONFIRMED);
+        fates.record_bank(10, 9, Some(5), CONFIRMED);
+        let rows = filter.filter(vec![miss_from(10, &[(7, 3), (9, 5)])], t, &fates);
+        assert_eq!(outcomes(&rows), [(10, 1, Outcome::Missed)]);
+    }
+
+    #[test]
+    fn a_miss_waits_for_its_open_connections_and_falls_back_to_the_slot_once_they_close() {
+        let fates = SlotFates::default();
+        let mut filter = ForkFilter::new(Duration::from_secs(30), 100);
+        let t = Instant::now();
+        fates.open_connection(7);
+        fates.record(10, CONFIRMED);
+        assert!(filter
+            .filter(vec![miss_from(10, &[(7, 3)])], t, &fates)
+            .is_empty());
+        // The connection ended before its status: the slot's fate decides, as without blocks.
+        fates.close_connection(7);
+        let rows = filter.filter(vec![], t + Duration::from_secs(1), &fates);
+        assert_eq!(outcomes(&rows), [(10, 1, Outcome::Missed)]);
+    }
+
+    #[test]
+    fn a_miss_waiting_on_its_connection_is_forked_at_once_when_the_slot_dies() {
+        let fates = SlotFates::default();
+        let mut filter = ForkFilter::new(Duration::from_secs(30), 100);
+        let t = Instant::now();
+        fates.open_connection(7);
+        assert!(filter
+            .filter(vec![miss_from(10, &[(7, 3)])], t, &fates)
+            .is_empty());
+        fates.record(10, DEAD);
+        let rows = filter.filter(vec![], t + Duration::from_secs(1), &fates);
+        assert_eq!(outcomes(&rows), [(10, 1, Outcome::Forked)]);
+    }
+
+    #[test]
+    fn a_confirmation_that_names_no_bank_leaves_the_slot_to_decide() {
+        let fates = SlotFates::default();
+        let mut filter = ForkFilter::new(Duration::from_secs(30), 100);
+        let t = Instant::now();
+        fates.open_connection(7);
+        fates.record_bank(10, 7, None, CONFIRMED);
+        assert!(filter
+            .filter(vec![miss_from(10, &[(7, 3)])], t, &fates)
+            .is_empty());
+        fates.record(10, DEAD);
+        let rows = filter.filter(vec![], t, &fates);
+        assert_eq!(outcomes(&rows), [(10, 1, Outcome::Forked)]);
+    }
+
+    #[test]
+    fn a_held_miss_without_its_block_status_is_forked_after_the_timeout() {
+        let fates = SlotFates::default();
+        let mut filter = ForkFilter::new(Duration::from_secs(30), 100);
+        let t = Instant::now();
+        fates.open_connection(7);
+        fates.record(10, CONFIRMED);
+        let held = vec![miss_from(10, &[(7, 3)]), lag(10, 2, Outcome::Missed)];
+        // The row without blocks follows the slot at once; the other waits for connection 7.
+        let rows = filter.filter(held, t, &fates);
+        assert_eq!(outcomes(&rows), [(10, 2, Outcome::Missed)]);
+        let rows = filter.filter(vec![], t + Duration::from_secs(30), &fates);
+        assert_eq!(outcomes(&rows), [(10, 1, Outcome::Forked)]);
+    }
+
+    #[test]
+    fn bank_statuses_stay_bounded_while_the_reference_is_down() {
+        let fates = SlotFates::default();
+        fates.open_connection(7);
+        let block = |slot| {
+            (
+                slot,
+                [Block {
+                    connection: 7,
+                    bank_id: slot,
+                }],
+            )
+        };
+        // No `prune`: the reference RPC gives no finalized slot during the outage.
+        for slot in 0..RETAINED_SLOTS + 5 {
+            fates.record_bank(slot, 7, Some(slot), CONFIRMED);
+        }
+        let len = fates.inner.lock().unwrap().confirmed_banks.len();
+        assert_eq!(len, RETAINED_SLOTS as usize);
+        let (oldest, blocks) = block(4);
+        assert_eq!(fates.fate_of_blocks(oldest, &blocks), Fate::Unknown);
+        let (kept, blocks) = block(5);
+        assert_eq!(fates.fate_of_blocks(kept, &blocks), Fate::Confirmed);
+        // The trusted pruning point did not move.
+        assert_eq!(fates.inner.lock().unwrap().finalized, None);
+    }
+
+    #[test]
+    fn bank_statuses_below_the_retained_range_are_forgotten() {
+        let fates = SlotFates::default();
+        let block = [Block {
+            connection: 7,
+            bank_id: 3,
+        }];
+        fates.record_bank(1, 7, Some(3), CONFIRMED);
+        assert_eq!(fates.fate_of_blocks(1, &block), Fate::Confirmed);
+        fates.prune(RETAINED_SLOTS + 10);
+        assert_eq!(fates.fate_of_blocks(1, &block), Fate::Unknown);
+    }
 
     #[test]
     fn misses_wait_for_confirmation_and_on_time_rows_pass() {

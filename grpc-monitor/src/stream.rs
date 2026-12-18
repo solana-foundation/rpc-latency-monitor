@@ -2,7 +2,8 @@
 
 use crate::{
     config::{FiltersConfig, ProviderConfig},
-    model::{Arrival, Commitment, DataType, EventKey, StreamKind},
+    forks::SlotFates,
+    model::{Arrival, Block, Commitment, DataType, EventKey, StreamKind},
 };
 use futures::{SinkExt, StreamExt};
 use prost::Message;
@@ -56,6 +57,9 @@ fn connection_failure(
     reason
 }
 const FILTER_KEY: &str = "benchmark";
+
+/// Numbers every subscription in the process, so a bank id is read only with its own connection.
+static NEXT_CONNECTION: AtomicU64 = AtomicU64::new(0);
 
 /// The wait between reconnect attempts by how long the outage has lasted: every
 /// second for the first minute, every 15 s until 15 minutes, then every minute, so a
@@ -207,7 +211,6 @@ fn retry_after(outage: Duration, disconnect: &Disconnect) -> Duration {
     }
 }
 
-/// One data type per request. Filters are shared across providers and commitments.
 /// Makes Ring the process-wide Rustls provider. tonic builds its TLS config
 /// from the process default, which Rustls can only infer while exactly one
 /// backend is compiled in; rpc-monitor's reqwest enables AWS-LC too whenever
@@ -217,6 +220,8 @@ pub fn install_crypto_provider() {
     let _ = rustls::crypto::ring::default_provider().install_default();
 }
 
+/// One data type per request, plus the connection's own slot statuses on a processed account
+/// or transaction stream. Filters are shared across providers and commitments.
 pub fn subscribe_request(kind: StreamKind, filters: &FiltersConfig) -> SubscribeRequest {
     let filters = filters.normalized();
     let mut request = SubscribeRequest {
@@ -259,7 +264,31 @@ pub fn subscribe_request(kind: StreamKind, filters: &FiltersConfig) -> Subscribe
             );
         }
     }
+    if kind.commitment == Commitment::Processed && kind.data_type != DataType::Slot {
+        // The connection's own confirmed and finalized statuses say which of a slot's banks
+        // won; a bank id means nothing on another connection.
+        request.slots.insert(
+            FILTER_KEY.into(),
+            SubscribeRequestFilterSlots {
+                filter_by_commitment: Some(false),
+                interslot_updates: Some(false),
+            },
+        );
+    }
     request
+}
+
+/// The bank a processed account or transaction update came from, if the server names it.
+/// A transaction's `bank_id` is not optional, so 0 there means none was sent; a real 0 is the
+/// node's first bank, its snapshot or genesis, which streams no transactions.
+fn update_bank_id(update: &SubscribeUpdate) -> Option<u64> {
+    match &update.update_oneof {
+        Some(UpdateOneof::Account(account)) => account.bank_id,
+        Some(UpdateOneof::Transaction(transaction)) => {
+            Some(transaction.bank_id).filter(|bank_id| *bank_id != 0)
+        }
+        _ => None,
+    }
 }
 
 /// `None` is only returned for Yellowstone keepalives. Unexpected and malformed
@@ -456,6 +485,7 @@ impl Disconnect {
 /// from the start of the outage, which ends with a stable subscription.
 /// A full arrival queue produces a gap and a fresh subscription, never a silent drop.
 /// Local backlogs back off; the reader stops only when the matcher has stopped.
+#[allow(clippy::too_many_arguments)]
 pub async fn read_stream(
     provider_index: usize,
     provider: ProviderConfig,
@@ -464,19 +494,23 @@ pub async fn read_stream(
     arrivals: mpsc::Sender<Arrival>,
     controls: mpsc::Sender<StreamControl>,
     in_flight: Arc<InFlight>,
+    fates: Arc<SlotFates>,
 ) {
     let mut outage_start = None;
     loop {
         if arrivals.is_closed() || controls.is_closed() {
             return;
         }
+        // Each subscription can reach another node, which numbers its banks afresh.
+        let connection = NEXT_CONNECTION.fetch_add(1, Ordering::Relaxed);
+        fates.open_connection(connection);
         tracing::debug!(
             provider = %provider.name,
             data_type = kind.data_type.as_str(),
             commitment = kind.commitment.as_str(),
             "connecting provider stream"
         );
-        let Some(disconnect) = read_connection(
+        let disconnect = read_connection(
             provider_index,
             &provider,
             kind,
@@ -484,9 +518,12 @@ pub async fn read_stream(
             &arrivals,
             &controls,
             &in_flight,
+            connection,
+            &fates,
         )
-        .await
-        else {
+        .await;
+        fates.close_connection(connection);
+        let Some(disconnect) = disconnect else {
             return;
         };
         let now = Instant::now();
@@ -524,6 +561,7 @@ pub async fn read_stream(
 }
 
 /// Returns a static lifecycle reason; diagnostics are logged separately.
+#[allow(clippy::too_many_arguments)]
 async fn read_connection(
     provider_index: usize,
     provider: &ProviderConfig,
@@ -532,6 +570,8 @@ async fn read_connection(
     arrivals: &mpsc::Sender<Arrival>,
     controls: &mpsc::Sender<StreamControl>,
     in_flight: &InFlight,
+    connection: u64,
+    fates: &SlotFates,
 ) -> Option<Disconnect> {
     let token = match &provider.token_env {
         Some(name) => match std::env::var(name) {
@@ -686,6 +726,14 @@ async fn read_connection(
             }
             continue;
         }
+        if kind.data_type != DataType::Slot {
+            if let Some(UpdateOneof::Slot(slot)) = &update.update_oneof {
+                // This connection's statuses for its own banks; not an event of this stream.
+                drop(stamp);
+                fates.record_bank(slot.slot, connection, slot.bank_id, slot.status);
+                continue;
+            }
+        }
         match extract_event_key(&update, kind) {
             Ok(Some(key)) => {
                 match arrivals.try_send(Arrival {
@@ -698,6 +746,13 @@ async fn read_connection(
                     key,
                     at,
                     utc,
+                    block: (kind.commitment == Commitment::Processed)
+                        .then(|| update_bank_id(&update))
+                        .flatten()
+                        .map(|bank_id| Block {
+                            connection,
+                            bank_id,
+                        }),
                 }) {
                     Ok(()) => {}
                     Err(mpsc::error::TrySendError::Closed(_)) => return None,
@@ -872,6 +927,7 @@ mod tests {
             },
             at: start,
             utc,
+            block: None,
         });
         let in_flight = InFlight::new(2);
         tokio::time::advance(Duration::from_secs(1)).await;
@@ -995,10 +1051,21 @@ mod tests {
                     Commitment::Finalized => 2,
                 })
             );
+            // A processed account or transaction stream also takes its connection's slot statuses.
+            let bank_statuses = commitment == Commitment::Processed && data_type != DataType::Slot;
             assert_eq!(
                 request.accounts.len() + request.transactions.len() + request.slots.len(),
-                1
+                1 + usize::from(bank_statuses)
             );
+            if bank_statuses {
+                assert_eq!(
+                    request.slots[FILTER_KEY],
+                    SubscribeRequestFilterSlots {
+                        filter_by_commitment: Some(false),
+                        interslot_updates: Some(false),
+                    }
+                );
+            }
             assert!(request.from_slot.is_none() && request.accounts_data_slice.is_empty());
             assert!(
                 request.transactions_status.is_empty()
@@ -1085,6 +1152,33 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn bank_ids_come_from_account_and_transaction_updates_that_name_one() {
+        let account = |bank_id| {
+            update(UpdateOneof::Account(SubscribeUpdateAccount {
+                bank_id,
+                ..Default::default()
+            }))
+        };
+        let transaction = |bank_id| {
+            update(UpdateOneof::Transaction(SubscribeUpdateTransaction {
+                bank_id,
+                ..Default::default()
+            }))
+        };
+        assert_eq!(update_bank_id(&account(Some(5))), Some(5));
+        // A startup account update names no bank.
+        assert_eq!(update_bank_id(&account(None)), None);
+        assert_eq!(update_bank_id(&transaction(6)), Some(6));
+        // A transaction's bank id is not optional: 0 is a server that sent none.
+        assert_eq!(update_bank_id(&transaction(0)), None);
+        let slot = update(UpdateOneof::Slot(SubscribeUpdateSlot {
+            bank_id: Some(7),
+            ..Default::default()
+        }));
+        assert_eq!(update_bank_id(&slot), None);
     }
 
     #[test]

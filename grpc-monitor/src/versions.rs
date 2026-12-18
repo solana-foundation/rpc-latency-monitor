@@ -6,7 +6,7 @@ use prost::Message;
 
 use crate::{
     config::{FiltersConfig, ProviderConfig, SlotValidationConfig},
-    model::{DataType, StreamKind},
+    model::{Commitment, DataType, StreamKind},
     storage::SubscriptionVersion,
     stream,
 };
@@ -89,10 +89,18 @@ pub fn subscription_versions(
                     .into()
             }
         };
+        // Processed misses are judged by the bank of their block, from the connection's own
+        // slot statuses, which the request asks for.
+        let miss_fate =
+            if kind.commitment == Commitment::Processed && kind.data_type != DataType::Slot {
+                ";miss_fate=block"
+            } else {
+                ""
+            };
         SubscriptionVersion {
             id: hash.finalize().to_hex().to_string(),
             filters: format!(
-                "{};commitment={};window={};providers={provider_set};slot_buffer={};reference_rpc={};{description}",
+                "{};commitment={}{miss_fate};window={};providers={provider_set};slot_buffer={};reference_rpc={};{description}",
                 kind.data_type.as_str(),
                 kind.commitment.as_str(),
                 format_window(window), validation.slot_buffer, &rpc_hash.to_hex()[..8]
@@ -145,6 +153,12 @@ mod tests {
             } else if index == 4 {
                 assert_ne!(version.id, previous[index]);
                 assert!(version.filters.contains(";slot_commitment=split"));
+            } else if index == 2 {
+                // Processed transactions take their connection's slot statuses since.
+                assert_ne!(version.id, previous[index]);
+                assert!(version
+                    .filters
+                    .starts_with("transaction;commitment=processed;miss_fate=block;"));
             } else {
                 assert_eq!(version.id, previous[index]);
             }
