@@ -55,6 +55,9 @@ providers:
     geos: [eu-central, eu-west]
   - name: erpc
     url: "https://edge.erpc.global/?api-key=${ERPC_API_KEY}"
+  - name: digitalenergy
+    url: "https://rpc.digital-energy.io/?api-key=${DIGITALENERGY_API_KEY}"
+    geos: [us-east]
 
 checks:
   - method: get_health
