@@ -66,9 +66,29 @@ grpc_bench_providers:
   - name: carbium
     url: "{{ 'https://services.carbium.sh:9443' if monitor_region in grpc_bench_carbium_regions else '' }}"
     token_secret: CARBIUM_API_KEY
+  # ERPC's Yellowstone endpoint nearest each host (grpc_bench_erpc_regions);
+  # skipped where ERPC has none (pit1, lax). No x-token: ERPC admits the
+  # benchmark hosts by source IP.
+  - name: erpc
+    url: "{{ 'https://grpc-' ~ grpc_bench_erpc_regions[monitor_region] ~ '.erpc.global' if monitor_region in grpc_bench_erpc_regions else '' }}"
 
 # monitor_regions that benchmark Carbium.
 grpc_bench_carbium_regions: [lon1, fra2, ams3]
+
+# Nearest ERPC gRPC endpoint (grpc-<value>.erpc.global) per monitor_region.
+grpc_bench_erpc_regions:
+  nyc: ny6-1
+  ewr2: ny6-1
+  lon: lon6-1
+  lon1: lon6-1
+  fra: fra1-1
+  fra2: fra1-1
+  ams: ams1
+  ams3: ams1
+  tyo: tokyo-6
+  tyo2: tokyo-6
+  sgp: sgp6-1
+  sgp2: sgp6-1
 
 # Nearest Helius LaserStream region per monitor_region.
 grpc_bench_helius_regions:
