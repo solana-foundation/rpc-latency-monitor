@@ -146,6 +146,8 @@ providers:
     url: "https://elite.rpc.solanavibestation.com/?api_key=${SOLANAVIBESTATION_API_KEY}"
   - name: carbium
     url: "https://services.carbium.sh/${CARBIUM_API_KEY}"
+  - name: erpc
+    url: "https://edge.erpc.global/?api-key=${ERPC_API_KEY}"
   - name: nownodes
     url: "https://sol.nownodes.io/${NOWNODES_API_KEY}"
 ```
@@ -290,6 +292,11 @@ playbooks (`deploy/ansible/*.yml`) use the same `ubuntu` user and are the prefer
 anything on those hosts. Host health for every VM, on any infra, is on the **RPC Monitor Hosts**
 Grafana board (see [Dashboards](#dashboards)), so a shell is only needed to debug something the
 metrics cannot explain.
+
+To restart services on tsw hosts without SSH access or a deploy (e.g. when a provider moves an
+endpoint and our probes must drop keep-alive connections), run the **Restart tsw services**
+workflow: `gh workflow run restart-tsw.yml -f hosts=fra2,ams3 -f services=rpc-monitor,grpc-bench`.
+`hosts` takes inventory host names or regions, or `all`.
 
 The bare-metal hosts also run the Yellowstone gRPC streaming benchmark from
 [`grpc-monitor/`](../grpc-monitor) as a `grpc-bench` systemd unit beside `rpc-monitor` (ansible role

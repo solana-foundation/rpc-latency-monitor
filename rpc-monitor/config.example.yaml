@@ -126,6 +126,8 @@ providers:
     geos: [eu-central, eu-west]
   - name: chainstack
     url: "${CHAINSTACK_URL}"
+  - name: erpc
+    url: "https://edge.erpc.global/?api-key=${ERPC_API_KEY}"
   - name: fluxrpc
     url: "https://cdn.fluxrpc.com?key=${FLUXRPC_KEY}"
     # Optional stated coverage: only probe from these geo groups (see src/geo.rs
