@@ -55,6 +55,8 @@ providers:
     geos: [eu-central, eu-west]
   - name: erpc
     url: "https://edge.erpc.global/?api-key=${ERPC_API_KEY}"
+  - name: nownodes
+    url: "https://sol.nownodes.io/${NOWNODES_API_KEY}"
 
 checks:
   - method: get_health
