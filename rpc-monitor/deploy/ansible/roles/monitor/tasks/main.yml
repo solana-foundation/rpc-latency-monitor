@@ -115,12 +115,17 @@
     find {{ monitor_src_dir }} -mindepth 1 -maxdepth 1 ! -name target -exec rm -rf {} +
   changed_when: true
 
+# --touch (-m): stamp files with the unpack time, not the tarball's mtimes.
+# GitHub tarballs date every file at the commit time, and cargo rebuilds only
+# when sources are newer than the kept target cache. If a previous deploy built
+# after this commit was made (e.g. two merges deploying back to back), cargo
+# would otherwise see nothing to do and the old binary would stay installed.
 - name: Unpack monitor source
   ansible.builtin.unarchive:
     src: "/tmp/rpc-latency-monitor-{{ monitor_ref }}.tar.gz"
     dest: "{{ monitor_src_dir }}"
     remote_src: true
-    extra_opts: ["--strip-components=1"]
+    extra_opts: ["--strip-components=1", "--touch"]
 
 # Metal hosts also build the gRPC benchmark (roles/grpc_bench), which rolls out
 # from its own workflow and can run at the same time. Both builds take the same
