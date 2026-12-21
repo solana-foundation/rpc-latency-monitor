@@ -151,7 +151,9 @@ impl ErrorKind {
                 _ => "http_status",
             },
             Self::RpcError(code) => match code {
-                -32004 => "rpc_block_unavailable",
+                // -32001 is Agave's BLOCK_CLEANED_UP: the node pruned the block
+                // (no archival history). -32004 is BLOCK_NOT_AVAILABLE.
+                -32001 | -32004 => "rpc_block_unavailable",
                 -32005 => "rpc_node_unhealthy",
                 -32007 | -32009 => "rpc_slot_skipped",
                 -32011 => "rpc_tx_history_unavailable",
@@ -727,6 +729,10 @@ mod tests {
 
     #[test]
     fn known_rpc_codes_get_named_error_kinds() {
+        assert_eq!(
+            ErrorKind::RpcError(-32001).as_str(),
+            "rpc_block_unavailable"
+        );
         assert_eq!(
             ErrorKind::RpcError(-32004).as_str(),
             "rpc_block_unavailable"
