@@ -30,7 +30,7 @@ each request, and records:
 | Metric | Type | Meaning |
 | --- | --- | --- |
 | `rpc_latency_seconds` | histogram | Wall-clock round-trip latency, labeled by `provider`, `method`, `status`. |
-| `rpc_slot_lag` | gauge | How many slots a provider trails the observed chain tip, by `provider`, `method`. |
+| `rpc_slot_lag` | gauge | How many slots a provider's answer trails the chain tip seen when the request was sent, by `provider`, `method`. |
 | `rpc_requests_total` | counter | Request outcomes by `provider`, `method`, `status`, `error_kind`. |
 | `rpc_up` | gauge | Whether a provider's most recent check succeeded. Labeled by `provider` only (no `method`), so every check writes the same series and the value is last-writer-wins across methods — treat it as a coarse per-provider liveness signal, not per-method. |
 
