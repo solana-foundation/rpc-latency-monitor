@@ -9,7 +9,8 @@ Compares Yellowstone gRPC providers by when the same Solana events (accounts, tr
 Needs Rust, Docker, Yellowstone gRPC endpoints and a trusted Solana JSON-RPC endpoint for slot validation.
 
 Each subscriber opens **five independent gRPC connections per configured provider
-per location**: accounts and transactions at processed and finalized commitments,
+per location**: accounts and transactions at processed and finalized commitments
+(the processed ones also take their connection's slot statuses),
 plus one slot stream containing every slot status. Size provider connection limits
 for all subscriber locations and any duplicate provider entries used for A/A tests.
 The reference RPC is polled separately over HTTP.

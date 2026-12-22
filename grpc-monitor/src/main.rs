@@ -199,8 +199,11 @@ async fn run(config: Config, readers: tokio::runtime::Handle) -> Result<()> {
             let arrivals = arrivals_tx.clone();
             let controls = controls_tx.clone();
             let in_flight = in_flight.clone();
+            let fates = fates.clone();
             stream_readers.spawn_on(
-                stream::read_stream(i, provider, kind, filters, arrivals, controls, in_flight),
+                stream::read_stream(
+                    i, provider, kind, filters, arrivals, controls, in_flight, fates,
+                ),
                 &readers,
             );
         }

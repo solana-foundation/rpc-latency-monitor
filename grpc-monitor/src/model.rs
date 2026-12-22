@@ -128,6 +128,14 @@ impl EventKey {
     }
 }
 
+/// The block an update came from, as one connection names it: a node's `bank_id` is local to
+/// its process, so it is compared only with statuses received on the same connection.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct Block {
+    pub connection: u64,
+    pub bank_id: u64,
+}
+
 #[derive(Debug, Clone)]
 pub struct Arrival {
     /// Encoded SubscribeUpdate size for account/transaction messages; slots are unmeasured.
@@ -136,6 +144,8 @@ pub struct Arrival {
     pub key: EventKey,
     pub at: Instant,
     pub utc: SystemTime,
+    /// The block of a processed update that names its bank; `None` otherwise.
+    pub block: Option<Block>,
 }
 
 /// Per provider and event. There is one window: a delivery that is not on time
@@ -168,6 +178,8 @@ pub struct LagRecord {
     pub provider: usize,
     pub outcome: Outcome,
     pub lag_ns: Option<u64>,
+    /// For a miss: the blocks the on-time deliveries came from. Not stored.
+    pub blocks: Vec<Block>,
 }
 
 #[derive(Debug, Clone)]

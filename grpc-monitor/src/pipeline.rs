@@ -631,7 +631,8 @@ mod tests {
                         key,
                         at,
                         utc,
-                        message_bytes: None
+                        message_bytes: None,
+                        block: None,
                     },
                     config.processing_grace
                 )
@@ -660,6 +661,7 @@ mod tests {
                     at,
                     utc,
                     message_bytes: None,
+                    block: None,
                 },
                 config.processing_grace,
             );
@@ -719,6 +721,7 @@ mod tests {
                     at: Instant::now(),
                     utc: SystemTime::now(),
                     message_bytes: None,
+                    block: None,
                 };
                 state.arrival(arrival(0, event.clone()), config.processing_grace);
                 assert_eq!(state.rejections[0], [0, 1, 0]);
@@ -778,6 +781,7 @@ mod tests {
             at: Instant::now(),
             utc: SystemTime::now(),
             message_bytes: None,
+            block: None,
         };
         state.arrival(arrival(0), config.processing_grace);
         assert_eq!(state.rejections[0], [0, 0, 1]);
@@ -819,6 +823,7 @@ mod tests {
             at,
             utc,
             message_bytes: None,
+            block: None,
         };
         state.arrival(arrival(0), config.processing_grace);
         assert_eq!(state.rejections[0], [0, 1, 0]);
@@ -856,6 +861,7 @@ mod tests {
             at,
             utc,
             message_bytes: None,
+            block: None,
         };
         // One provider out of bounds is that provider's problem, not the reference's.
         state.arrival(arrival(0, 2000), config.processing_grace);
@@ -899,6 +905,7 @@ mod tests {
                 at,
                 utc,
                 message_bytes: None,
+                block: None,
             };
             state.arrival(arrival(0, 1100, status), config.processing_grace);
             assert!(!state.reference_disputed());
@@ -938,6 +945,7 @@ mod tests {
             at,
             utc,
             message_bytes: None,
+            block: None,
         };
         state.arrival(
             arrival(0, SlotStatus::SlotFinalized),
@@ -984,6 +992,7 @@ mod tests {
             at: Instant::now(),
             utc: SystemTime::now(),
             message_bytes: None,
+            block: None,
         };
         state.arrival(arrival(0, 1100), config.processing_grace);
         let rows = state.arrival(arrival(1, 1100), config.processing_grace);
@@ -1060,6 +1069,7 @@ mod tests {
             at: Instant::now(),
             utc: SystemTime::now(),
             message_bytes: None,
+            block: None,
         };
         for provider in 0..2 {
             arrivals_tx
@@ -1129,6 +1139,7 @@ mod tests {
                 at: delayed,
                 utc: utc - Duration::from_secs(20),
                 message_bytes: None,
+                block: None,
             },
             config.processing_grace,
         );
@@ -1157,6 +1168,7 @@ mod tests {
             at,
             utc,
             message_bytes: None,
+            block: None,
         };
         slots.arrival(
             arrival(EventKey::Slot {
@@ -1206,6 +1218,7 @@ mod tests {
                 at,
                 utc,
                 message_bytes: None,
+                block: None,
             },
             config.processing_grace,
         );
@@ -1230,6 +1243,7 @@ mod tests {
                 at: at + Duration::from_millis(10),
                 utc,
                 message_bytes: None,
+                block: None,
             },
             config.processing_grace,
         );
@@ -1253,6 +1267,7 @@ mod tests {
                 at,
                 utc,
                 message_bytes: None,
+                block: None,
             },
             config.processing_grace,
         );
@@ -1280,6 +1295,7 @@ mod tests {
                 at,
                 utc,
                 message_bytes: None,
+                block: None,
             },
             config.processing_grace,
         );
@@ -1322,6 +1338,7 @@ mod tests {
                 at,
                 utc,
                 message_bytes: None,
+                block: None,
             },
             Duration::MAX,
         );
@@ -1346,6 +1363,7 @@ mod tests {
                 at,
                 utc,
                 message_bytes: None,
+                block: None,
             },
             config.processing_grace,
         );
@@ -1391,6 +1409,7 @@ mod tests {
                 at,
                 utc,
                 message_bytes: None,
+                block: None,
             },
             config.processing_grace,
         );
@@ -1449,6 +1468,7 @@ mod tests {
             at: Instant::now(),
             utc: SystemTime::now(),
             message_bytes: None,
+            block: None,
         };
         arrivals_tx.try_send(arrival(1040)).unwrap();
         tokio::task::yield_now().await;
@@ -1640,6 +1660,7 @@ mod tests {
                 key: EventKey::Slot { slot: 1, status: 0 },
                 at,
                 utc,
+                block: None,
             })
             .unwrap();
         assert!(arrivals_tx
@@ -1648,7 +1669,8 @@ mod tests {
                 provider: 1,
                 key: EventKey::Slot { slot: 2, status: 0 },
                 at,
-                utc
+                utc,
+                block: None,
             })
             .is_err());
         controls_tx
@@ -1736,6 +1758,7 @@ mod tests {
                 },
                 at: first,
                 utc: first_utc,
+                block: None,
             })
             .unwrap();
         tokio::task::yield_now().await;
@@ -1765,6 +1788,7 @@ mod tests {
                 },
                 at: second,
                 utc: second_utc,
+                block: None,
             })
             .unwrap();
         drop(stamp); // reader clears after try_send
@@ -1817,6 +1841,7 @@ mod tests {
                 },
                 at,
                 utc: SystemTime::now(),
+                block: None,
             })
             .unwrap();
         tokio::task::yield_now().await;
@@ -1864,6 +1889,7 @@ mod tests {
                 key: EventKey::Slot { slot: 9, status: 0 },
                 at,
                 utc,
+                block: None,
             })
             .unwrap();
         tokio::task::yield_now().await;
@@ -1876,6 +1902,7 @@ mod tests {
                 key: EventKey::Slot { slot: 9, status: 0 },
                 at: at + Duration::from_millis(500),
                 utc: utc + Duration::from_millis(500),
+                block: None,
             })
             .unwrap();
         tokio::task::yield_now().await;
@@ -1906,6 +1933,7 @@ mod tests {
                 key: EventKey::Slot { slot: 1, status: 0 },
                 at,
                 utc,
+                block: None,
             })
             .unwrap();
         let task = tokio::spawn(match_stream(
@@ -1967,6 +1995,7 @@ mod tests {
                     key: key.clone(),
                     at: first + Duration::from_millis(delay_ms),
                     utc: first_utc,
+                    block: None,
                 })
                 .unwrap();
         }
@@ -2027,6 +2056,7 @@ mod tests {
                 key: EventKey::Slot { slot: 1, status: 0 },
                 at,
                 utc,
+                block: None,
             })
             .unwrap();
         let task = tokio::spawn(match_stream(
@@ -2054,6 +2084,7 @@ mod tests {
                     key: EventKey::Slot { slot: 2, status: 0 },
                     at,
                     utc,
+                    block: None,
                 })
                 .unwrap();
         }
@@ -2287,6 +2318,7 @@ mod tests {
             },
             at: at + Duration::from_millis(1),
             utc,
+            block: None,
         };
         txs.arrival(delivered(10), config.processing_grace);
         txs.arrival(delivered(11), config.processing_grace);
@@ -2312,6 +2344,7 @@ mod tests {
             },
             at: end,
             utc,
+            block: None,
         };
         slots.arrival(slot(10, SlotStatus::SlotConfirmed), Duration::MAX);
         slots.arrival(slot(11, SlotStatus::SlotDead), Duration::MAX);
@@ -2347,6 +2380,7 @@ mod tests {
                     },
                     at: at + Duration::from_millis(1),
                     utc,
+                    block: None,
                 },
                 config.processing_grace,
             );
