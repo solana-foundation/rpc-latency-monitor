@@ -149,6 +149,9 @@ providers:
   - name: solanavibestation
     url: "https://elite.rpc.solanavibestation.com/?api_key=${SOLANAVIBESTATION_API_KEY}"
     geos: [us-east, us-west, eu-central, eu-west]
+  - name: supanode
+    url: "https://fra.sol.supanode.xyz:8899/?api-key=${SUPANODE_API_KEY}"
+    geos: [eu-central, eu-west]
   - name: triton
     url: "https://${TRITON_HOST}/${TRITON_TOKEN}"
 
