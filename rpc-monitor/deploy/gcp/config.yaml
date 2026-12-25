@@ -58,6 +58,9 @@ providers:
   - name: digitalenergy
     url: "https://rpc.digital-energy.io/?api-key=${DIGITALENERGY_API_KEY}"
     geos: [us-east]
+  - name: rpcfast
+    url: "https://solana-rpc.rpcfast.com/?api_key=${RPCFAST_API_KEY}"
+    geos: [eu-central, eu-west]
 
 checks:
   - method: get_health
