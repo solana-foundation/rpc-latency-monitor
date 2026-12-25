@@ -302,7 +302,7 @@ workflow: `gh workflow run restart-tsw.yml -f hosts=fra2,ams3 -f services=rpc-mo
 
 The bare-metal hosts also run the Yellowstone gRPC streaming benchmark from
 [`grpc-monitor/`](../grpc-monitor) as a `grpc-bench` systemd unit beside `rpc-monitor` (ansible role
-`grpc_bench`, built on each host from the deployed commit). It compares Helius LaserStream (nearest region), Triton, Alchemy, QuickNode, Carbium (European hosts only), ERPC (nearest region; not from pit1 or lax) and RPC Fast Spectra (European hosts only) on
+`grpc_bench`, built on each host from the deployed commit). It compares Helius LaserStream (nearest region), Triton, Alchemy, QuickNode, Carbium (European hosts only), ERPC (nearest region; not from pit1 or lax) and RPC Fast Spectra (Frankfurt host only) on
 successful transactions only (`grpc_bench_filters.transactions_failed: false`), and writes
 to the `benchmark` database on the geyser FRA ClickHouse (`clickhouse.tradeonsolana.com`,
 user `benchmark_writer`). Grafana reads it through the `benchmark-clickhouse` datasource (same host, `grafana_readonly`, default database `benchmark`).

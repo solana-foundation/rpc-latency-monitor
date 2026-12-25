@@ -72,9 +72,8 @@ grpc_bench_providers:
   - name: erpc
     url: "{{ 'https://grpc-' ~ grpc_bench_erpc_regions[monitor_region] ~ '.erpc.global' if monitor_region in grpc_bench_erpc_regions else '' }}"
   # Spectra, RPC Fast's Yellowstone-compatible stream. One endpoint, served from
-  # Frankfurt: benchmarked from the European hosts only
-  # (grpc_bench_rpcfast_regions), the coverage of its rpc-monitor entry (geos
-  # eu-central, eu-west). The x-token is rpc-monitor's RPCFAST_API_KEY.
+  # Frankfurt: benchmarked from the Frankfurt host only
+  # (grpc_bench_rpcfast_regions). The x-token is rpc-monitor's RPCFAST_API_KEY.
   - name: rpcfast
     url: "{{ 'https://spectra-grpc.rpcfast.com' if monitor_region in grpc_bench_rpcfast_regions else '' }}"
     token_secret: RPCFAST_API_KEY
@@ -83,7 +82,7 @@ grpc_bench_providers:
 grpc_bench_carbium_regions: [lon1, fra2, ams3]
 
 # monitor_regions that benchmark RPC Fast.
-grpc_bench_rpcfast_regions: [lon1, fra2, ams3]
+grpc_bench_rpcfast_regions: [fra2]
 
 # Nearest ERPC gRPC endpoint (grpc-<value>.erpc.global) per monitor_region.
 grpc_bench_erpc_regions:
