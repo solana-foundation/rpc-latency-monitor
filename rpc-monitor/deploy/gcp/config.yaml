@@ -58,6 +58,9 @@ providers:
   - name: digitalenergy
     url: "https://rpc.digital-energy.io/?api-key=${DIGITALENERGY_API_KEY}"
     geos: [us-east]
+  - name: supanode
+    url: "https://fra.sol.supanode.xyz:8899/?api-key=${SUPANODE_API_KEY}"
+    geos: [eu-central, eu-west]
 
 checks:
   - method: get_health
