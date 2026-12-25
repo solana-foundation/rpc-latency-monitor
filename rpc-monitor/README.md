@@ -150,6 +150,8 @@ providers:
     url: "https://edge.erpc.global/?api-key=${ERPC_API_KEY}"
   - name: digitalenergy
     url: "https://rpc.digital-energy.io/?api-key=${DIGITALENERGY_API_KEY}"
+  - name: supanode
+    url: "https://fra.sol.supanode.xyz:8899/?api-key=${SUPANODE_API_KEY}"
 ```
 
 ### Checks
