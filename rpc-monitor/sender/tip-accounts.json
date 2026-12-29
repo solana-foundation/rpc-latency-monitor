@@ -1667,6 +1667,126 @@
       "added": "2026-07-30"
     },
     {
+      "address": "gun13PveLGGLdCt5ewxeRvBP4Lhrf6CumQsR5F4GjAQ",
+      "provider": "solanagun",
+      "added": "2026-12-29",
+      "signature": "4A92rxnQ9FJBGVePBuHNJ7BGcTewG6uQJRWXnJzuWy5LZ89VMWzT34Foa9oaAmJkedpvZdphJYutGQBj5Qc8Lo3H"
+    },
+    {
+      "address": "gun14edfoGsxTV9q38ASt5UPyqeBuD85j1FA8mqVPKb",
+      "provider": "solanagun",
+      "added": "2026-12-29",
+      "signature": "ZPCeM88ScTKxbgBuV1KbbY2YJcNdinjCsN2NXX4uhvhgvUidhGtmkM8wKDKmHJGDiVABqN7pq6gm2Tev8dtefJT"
+    },
+    {
+      "address": "gun16G4o1HgjkQyhhbMuTgvHAbEZNehHUjNP8Mzf99N",
+      "provider": "solanagun",
+      "added": "2026-12-29",
+      "signature": "pyxLuYX8KXc6u3hvxiTnS4Uwy6JawFG5bdPqteYMSv3NngjQP8Tf2snZSNGFjtP1NmYzdn7LzKw5WuEJRM2PkBu"
+    },
+    {
+      "address": "gun16V1tJe4QcQ2LK1pQvX1ziB5pJK5FTBNHKHFvPjS",
+      "provider": "solanagun",
+      "added": "2026-12-29",
+      "signature": "2bpvAGt1DVC8FABpAU3hVVxacp8NRLKPvuzsPSfCWzpfCiQtBVFW8gnVA9Fbsq4CcnHAYJQMUKZAP75jQ5huRceu"
+    },
+    {
+      "address": "gun18EwFEENgYguUpcSPgMTMThTPZVKzxZJxSibCEUK",
+      "provider": "solanagun",
+      "added": "2026-12-29",
+      "signature": "296uDrrJLkbLReKhRmdqwYyjTKgQftYJFd4TkEWsVFRDMduMFRketr97t3zf5BRWsHRSGbeMFiRtP682zBQfEhW9"
+    },
+    {
+      "address": "gun19DBL9TX3Se7ZdGLowiELQumjFNUTbAji2rZJ6mD",
+      "provider": "solanagun",
+      "added": "2026-12-29",
+      "signature": "4VUNF98DxX5WxdTQ8Avvh6zBQ3L5ZTynLzvwjybu25QJ6HfDJNdo1AFd7fe8jjVPv3MHb72XpqqF8cNvTMYk6NQA"
+    },
+    {
+      "address": "gun1DCUj8HTeFwwj6z9WTUqwQRzkAf8S1GZa3jU8SBx",
+      "provider": "solanagun",
+      "added": "2026-12-29",
+      "signature": "52bkB6UdNuk1iFwJhqts63fngZUxFFNxsmQSNHwEPJoKimS18XebDtkYjLs6YCbA3wnefH8JJvfUuPLsukXCnCdZ"
+    },
+    {
+      "address": "gun1GNF5b4zb8Gw6KpsdUxMCXYyyEp4MvahPKH2vbym",
+      "provider": "solanagun",
+      "added": "2026-12-29",
+      "signature": "2H6BpLhsU4WvFBsTXjKjD8knZSQtXiwxDVs2vLk8i1vzetSBhWfkDGDAsW4kKK1bUr4iz8uSRQA4dBkiJ78yfkd2"
+    },
+    {
+      "address": "gun1KPKVLTgxX5vVa77xvESDzN4omWZA47ctjRHbbXT",
+      "provider": "solanagun",
+      "added": "2026-12-29",
+      "signature": "4WVaRd8M3QVtTzupLSkFQPVEsx8U44fXWKkvKKm7XeyEDuwZWyqY8Ha1EBhLWjGK6wMfDJo5EVMWn3B6V4kHMje2"
+    },
+    {
+      "address": "gun1Kzf73zj7FMNKgWxicwPpeBGSbY6ztK2CyaYyYNq",
+      "provider": "solanagun",
+      "added": "2026-12-29",
+      "signature": "UviZsX81G5DYNdPe9NnXJ8Tjhd5XhuAGucu7RYC5ZHaVrf7iCXK3hrMRwVBfRyLYztXd3JRMdkPeooAe42eKr1c"
+    },
+    {
+      "address": "gun1RdYCzsFkd3VdyUQYW3hPnYzucWUtBVQb93VsNQb",
+      "provider": "solanagun",
+      "added": "2026-12-29",
+      "signature": "5fFRUG4PAAu1LqMNBm2fttNrH9pdjTqnrYLdMiJ5egzPkjdtwRB8HxS6NHhbzpM57ryGNj5pG1qkGKDjTwmccNZk"
+    },
+    {
+      "address": "gun1ReHkTMFwGrrJyJM345nESQAP8ZYKUeuquTM9vwW",
+      "provider": "solanagun",
+      "added": "2026-12-29",
+      "signature": "WEX4D73M8rLTJEaSYonCQ6e3nDv4wmFH5cyxmm2VwYjHSVLij21dXtMoXfNq2z3suRerpoY7RDJ39MHFJNJAhsy"
+    },
+    {
+      "address": "gun1Y9TXeB9odXzW2EYC8S4phsVD7CHDa5arKsB3SUw",
+      "provider": "solanagun",
+      "added": "2026-12-29",
+      "signature": "4FVDD8N6z4YdviSKAsUiRL679YxD98k5AckUcqKBbDaQsa5pY9g4Xoapgx6EEfUKA8uWWkYdahdwaLd1aSsw9znm"
+    },
+    {
+      "address": "gun1YB7ZXsmaqeiRE6JxN35UNzWx8fto7jiWN5hEmTC",
+      "provider": "solanagun",
+      "added": "2026-12-29",
+      "signature": "35UQKkym5SC4YWQvuZ9HUkwGaMcQrVqA8rhFxLxA8LAegX1u7hDUn8VX6bxwV29ufpkHkgxjcqfTE2bL6kU8JuRA"
+    },
+    {
+      "address": "gun1cuRx87XZ8u5Usisaeb3cwvG2ymAKfWx6k5PVaab",
+      "provider": "solanagun",
+      "added": "2026-12-29",
+      "signature": "3drSPSXyp6j5h9GpcqoL7DPwVwQxi2fdsZPrY2m2pATks441avb9caZ3qD984fEbab8SaNtuEe6UuTFz2jz33VXz"
+    },
+    {
+      "address": "gun1dz5J9xHSd3R2yrygyA2jE22Ux4HTChsZT62fwK9",
+      "provider": "solanagun",
+      "added": "2026-12-29",
+      "signature": "5mVX1LtWDzmMi5w9SiQhbeYh5PD3brUw9fTmH4W2Fxzyz5DCdke4B7Bqe3cXZLou6yogxxV6XMFDYgFASGuWcqQF"
+    },
+    {
+      "address": "gun1nLSvyWptSi924MTsfK7vBgc3WmLotKzabCdw43N",
+      "provider": "solanagun",
+      "added": "2026-12-29",
+      "signature": "5HRY954NhosF6q1zfrezqUsiXUutvN3M3VB3rPLFSCaoHr9vaWkuMUFsrXUCwVSZqDXfbjHa5sWPQvYcnvBGsGvh"
+    },
+    {
+      "address": "gun1u5q8SRRHC48Ld9rNovSgJUbpivJfvuChRwv6Y6D",
+      "provider": "solanagun",
+      "added": "2026-12-29",
+      "signature": "4AqnTAeTqPGQ6Fk3vcVvPF3i1ipN8kQvV3cqc5rk4nQa8CQf77tKdHszW32UUykXpykKywkBCQ4fVEmZVc8mK7RK"
+    },
+    {
+      "address": "gun1uxT41SgPxxGDR1AztBpkpqSjt6QpdofK2ijJDRE",
+      "provider": "solanagun",
+      "added": "2026-12-29",
+      "signature": "5dXrKNMe1JGRfDHoxJ5ehZKPnp76C1KnpC3Mq9tqiFUnRwCtMSnK4Hpbe7d5ogUL9cXdCc6c6HmQr41HJ5MbgfGQ"
+    },
+    {
+      "address": "gun1vvr1afqTL1gBDEBuLnhK4nGiJD2D4GeojbumT6p",
+      "provider": "solanagun",
+      "added": "2026-12-29",
+      "signature": "4UDaC4Hmt9JRTc38atdX93sjy5gn7r67GK5nAfSuFst575HuXS8EBzfkFNNRW3M2E5yx3SVWDQMtdp8F8tXeM83d"
+    },
+    {
       "address": "soyas4s6L8KWZ8rsSk1mF3d1mQScoTGGAgjk98bF8nP",
       "provider": "soyas",
       "added": "2026-07-30"
